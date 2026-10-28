@@ -70,12 +70,24 @@ RSpec.describe PriceWaterfall::Rounding do
     end
 
     context "with directional modes" do
-      it "rounds up towards positive infinity" do
-        expect(described_class.apply(Rational(21, 10), mode: :up)).to eq(3)
+      it "rounds towards positive infinity with ceiling" do
+        expect(described_class.apply(Rational(21, 10), mode: :ceiling)).to eq(3)
       end
 
-      it "rounds down towards negative infinity" do
-        expect(described_class.apply(Rational(29, 10), mode: :down)).to eq(2)
+      it "rounds a negative value towards positive infinity with ceiling" do
+        expect(described_class.apply(Rational(-21, 10), mode: :ceiling)).to eq(-2)
+      end
+
+      it "rounds towards negative infinity with floor" do
+        expect(described_class.apply(Rational(29, 10), mode: :floor)).to eq(2)
+      end
+
+      it "rounds a negative value towards negative infinity with floor" do
+        expect(described_class.apply(Rational(-21, 10), mode: :floor)).to eq(-3)
+      end
+
+      it "no longer accepts the ambiguous :up name" do
+        expect { described_class.apply(1, mode: :up) }.to raise_error(PriceWaterfall::ConfigurationError)
       end
     end
 
@@ -92,12 +104,12 @@ RSpec.describe PriceWaterfall::Rounding do
         expect(described_class.apply(4125, mode: :bankers, to: 10)).to eq(4120)
       end
 
-      it "rounds up to the next multiple of 10" do
-        expect(described_class.apply(4121, mode: :up, to: 10)).to eq(4130)
+      it "rounds up to the next multiple of 10 with ceiling" do
+        expect(described_class.apply(4121, mode: :ceiling, to: 10)).to eq(4130)
       end
 
-      it "rounds down to the previous multiple of 10" do
-        expect(described_class.apply(4129, mode: :down, to: 10)).to eq(4120)
+      it "rounds down to the previous multiple of 10 with floor" do
+        expect(described_class.apply(4129, mode: :floor, to: 10)).to eq(4120)
       end
     end
 
@@ -106,7 +118,7 @@ RSpec.describe PriceWaterfall::Rounding do
     end
 
     it "leaves an exact multiple unchanged" do
-      expect(described_class.apply(4140, mode: :up, to: 5)).to eq(4140)
+      expect(described_class.apply(4140, mode: :ceiling, to: 5)).to eq(4140)
     end
   end
 end

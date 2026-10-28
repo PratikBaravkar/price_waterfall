@@ -5,12 +5,13 @@ module PriceWaterfall
   # All maths is done with Rational, never Float.
   module Rounding
     # +half_up+ rounds halves away from zero (2.5 -> 3, -2.5 -> -3), like BigDecimal::ROUND_HALF_UP.
-    # +bankers+ rounds halves to the even neighbour. +up+ / +down+ round towards positive / negative infinity.
+    # +bankers+ rounds halves to the even neighbour (BigDecimal::ROUND_HALF_EVEN).
+    # +ceiling+ / +floor+ round towards positive / negative infinity (BigDecimal::ROUND_CEILING / ROUND_FLOOR).
     ROUNDERS = {
       half_up: ->(units) { units.round(half: :up) },
       bankers: ->(units) { units.round(half: :even) },
-      up: lambda(&:ceil),
-      down: lambda(&:floor)
+      ceiling: lambda(&:ceil),
+      floor: lambda(&:floor)
     }.freeze
 
     # Supported rounding modes.
@@ -39,7 +40,7 @@ module PriceWaterfall
     # @param mode [Symbol] one of {MODES}
     # @param to [Integer] round to the nearest multiple of this many cents
     # @return [Integer] rounded amount in cents
-    # @raise [ConfigurationError] if +mode+ or +to+ is invalid
+    # @raise [ConfigurationError] if +mode+ or +to+ is invalid (re-checked on every direct call)
     # @raise [InvalidAmount] if +value+ is not an Integer or Rational
     # @example
     #   Rounding.apply(Rational(5, 2), mode: :bankers)  # => 2

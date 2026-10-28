@@ -2,7 +2,8 @@
 
 module PriceWaterfall
   # Wraps an exception raised inside user-supplied code (a callable or block) so the failing
-  # step is named. The original exception is available as {#cause}.
+  # step is named. The original exception is available as {#cause}; Ruby sets +cause+
+  # automatically when a StepError is raised inside the +rescue+ that caught the original.
   class StepError < Error
     # @return [Symbol, nil] name of the step whose user code raised
     attr_reader :step
