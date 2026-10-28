@@ -24,7 +24,38 @@ RSpec.describe PriceWaterfall::Rounding do
       end
     end
 
+    context "with an invalid amount" do
+      it "raises on a Float, even one that looks like whole cents" do
+        expect { described_class.apply(1.005 * 100, mode: :half_up) }
+          .to raise_error(PriceWaterfall::InvalidAmount, /got Float 100.49999/)
+      end
+
+      it "raises on a numeric String" do
+        expect { described_class.apply("12.5", mode: :half_up) }
+          .to raise_error(PriceWaterfall::InvalidAmount, /got String "12.5"/)
+      end
+
+      it "raises on a non-numeric String" do
+        expect { described_class.apply("abc", mode: :half_up) }.to raise_error(PriceWaterfall::InvalidAmount)
+      end
+
+      it "raises on nil" do
+        expect { described_class.apply(nil, mode: :half_up) }
+          .to raise_error(PriceWaterfall::InvalidAmount, /got NilClass nil/)
+      end
+
+      it "raises on a BigDecimal" do
+        require "bigdecimal"
+        expect { described_class.apply(BigDecimal("12.5"), mode: :half_up) }
+          .to raise_error(PriceWaterfall::InvalidAmount, /got BigDecimal/)
+      end
+    end
+
     context "with exact halves" do
+      it "rounds -2.5 away from zero with half_up" do
+        expect(described_class.apply(Rational(-5, 2), mode: :half_up)).to eq(-3)
+      end
+
       it "rounds 2.5 up with half_up" do
         expect(described_class.apply(Rational(5, 2), mode: :half_up)).to eq(3)
       end

@@ -4,7 +4,8 @@ require "simplecov"
 SimpleCov.start do
   add_filter "/spec/"
   enable_coverage :branch
-  minimum_coverage line: 100
+  # Enforced by `rake spec` / CI; skipped when running a single spec file.
+  minimum_coverage line: 100 if ENV["COVERAGE_MIN"]
 end
 
 require "price_waterfall"
