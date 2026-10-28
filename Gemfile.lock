@@ -48,6 +48,17 @@ GEM
     rubocop-ast (1.50.0)
       parser (>= 3.3.7.2)
       prism (~> 1.7)
+    rubocop-performance (1.27.0)
+      lint_roller (~> 1.1)
+      rubocop (>= 1.89.0, < 2.0)
+      rubocop-ast (>= 1.47.1, < 2.0)
+    rubocop-rake (0.7.1)
+      lint_roller (~> 1.1)
+      rubocop (>= 1.72.1)
+    rubocop-rspec (3.10.2)
+      lint_roller (~> 1.1)
+      regexp_parser (>= 2.0)
+      rubocop (~> 1.86, >= 1.86.2)
     ruby-progressbar (1.13.0)
     simplecov (0.22.0)
       docile (~> 1.1)
@@ -58,6 +69,7 @@ GEM
     unicode-display_width (3.3.0)
       unicode-emoji (~> 4.3)
     unicode-emoji (4.3.0)
+    yard (0.9.45)
 
 PLATFORMS
   ruby
@@ -67,8 +79,12 @@ DEPENDENCIES
   price_waterfall!
   rake (~> 13.0)
   rspec (~> 3.0)
-  rubocop (~> 1.21)
+  rubocop (~> 1.72)
+  rubocop-performance (~> 1.23)
+  rubocop-rake (~> 0.7)
+  rubocop-rspec (~> 3.5)
   simplecov (~> 0.22)
+  yard (~> 0.9)
 
 BUNDLED WITH
   4.0.20
