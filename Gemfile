@@ -13,6 +13,8 @@ gem "rubocop", "~> 1.72"
 gem "rubocop-performance", "~> 1.23", require: false
 gem "rubocop-rake", "~> 0.7", require: false
 gem "rubocop-rspec", "~> 3.5", require: false
+# RuboCop dependency; parallel 2.x needs Ruby >= 3.3, but the lockfile must install on Ruby 3.2 (CI).
+gem "parallel", "< 2", require: false
 
 gem "simplecov", "~> 0.22", require: false
 
