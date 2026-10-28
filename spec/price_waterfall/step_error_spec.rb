@@ -1,26 +1,22 @@
 # frozen_string_literal: true
 
 RSpec.describe PriceWaterfall::StepError do
-  subject(:error) do
+  def raise_wrapped
     raise ArgumentError, "boom"
   rescue ArgumentError
-    begin
-      raise described_class.new("step :promo failed: boom", step: :promo)
-    rescue described_class => e
-      e
-    end
-  end
-
-  it "keeps the step name" do
-    expect(error.step).to eq(:promo)
+    raise described_class.new("step :promo failed: boom", step: :promo)
   end
 
   it "keeps the message" do
-    expect(error.message).to eq("step :promo failed: boom")
+    expect { raise_wrapped }.to raise_error(described_class, "step :promo failed: boom")
+  end
+
+  it "keeps the step name" do
+    expect { raise_wrapped }.to raise_error(having_attributes(step: :promo))
   end
 
   it "keeps the original exception as cause" do
-    expect(error.cause).to be_an(ArgumentError)
+    expect { raise_wrapped }.to raise_error(having_attributes(cause: an_instance_of(ArgumentError)))
   end
 
   it "has no step when none is given" do

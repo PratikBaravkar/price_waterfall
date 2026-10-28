@@ -82,7 +82,7 @@ DEPENDENCIES
   price_waterfall!
   rake (~> 13.0)
   rspec (~> 3.0)
-  rubocop (~> 1.72)
+  rubocop (~> 1.89)
   rubocop-performance (~> 1.24)
   rubocop-rake (~> 0.7)
   rubocop-rspec (~> 3.5)
