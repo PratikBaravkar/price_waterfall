@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module PriceWaterfall
-  # Exact rounding of Integer / Rational amounts to the nearest multiple of +to+ cents.
+  # Exact rounding of Integer / Rational amounts to a multiple of +to+ cents.
   # All maths is done with Rational, never Float.
   module Rounding
     # +half_up+ rounds halves away from zero (2.5 -> 3, -2.5 -> -3), like BigDecimal::ROUND_HALF_UP.
@@ -22,7 +22,7 @@ module PriceWaterfall
     # Checks a rounding configuration without rounding anything.
     #
     # @param mode [Symbol] one of {MODES}
-    # @param to [Integer] round to the nearest multiple of this many cents
+    # @param to [Integer] round to a multiple of this many cents
     # @return [void]
     # @raise [ConfigurationError] if +mode+ is unknown or +to+ is not a positive Integer
     def validate!(mode, to)
@@ -34,11 +34,11 @@ module PriceWaterfall
       raise ConfigurationError, "rounding to: must be a positive Integer, got #{to.inspect}"
     end
 
-    # Rounds +value+ to the nearest multiple of +to+ using +mode+.
+    # Rounds +value+ to a multiple of +to+ using +mode+.
     #
     # @param value [Integer, Rational] amount in cents; Floats and other types are rejected
     # @param mode [Symbol] one of {MODES}
-    # @param to [Integer] round to the nearest multiple of this many cents
+    # @param to [Integer] round to a multiple of this many cents
     # @return [Integer] rounded amount in cents
     # @raise [ConfigurationError] if +mode+ or +to+ is invalid (re-checked on every direct call)
     # @raise [InvalidAmount] if +value+ is not an Integer or Rational
