@@ -7,6 +7,10 @@ module PriceWaterfall
     # the DSL calls +if:+ / +unless:+), skips the step when they say so, checks the price going in
     # and coming out, and names the step in every error.
     #
+    # Errors are handled at two boundaries, building and running. Whatever goes wrong there comes
+    # out as a {PriceWaterfall::Error} carrying the step's name: {ConfigurationError} while
+    # building, {InvalidAmount} while running, {StepError} when user code raised.
+    #
     # Steps are frozen on creation and keep no state between calls, so they are thread-safe.
     class Step
       # Note recorded when +condition:+ / +skip_if:+ skips the step.
@@ -19,9 +23,26 @@ module PriceWaterfall
       # @return [#call, nil] the step is skipped when this returns a truthy value
       attr_reader :skip_if
 
-      # Builds the step and freezes it.
-      # @return [Step]
-      def self.new(...) = super.freeze
+      class << self
+        # Builds the step and freezes it.
+        # @return [Step]
+        # @raise [ConfigurationError] if the class is abstract
+        def new(...)
+          raise ConfigurationError, "#{self} is abstract; build one of its subclasses" if abstract?
+
+          super.freeze
+        end
+
+        # @return [Boolean] whether this class only exists to be subclassed
+        def abstract? = @abstract == true
+
+        private
+
+        # Marks the class as abstract. Not inherited, so subclasses can be built.
+        def abstract! = (@abstract = true)
+      end
+
+      abstract!
 
       # @param name [Symbol, String]
       # @param condition [#call, Boolean, nil] callable +(item, ctx)+, +true+ or +false+; the DSL's +if:+
@@ -29,11 +50,7 @@ module PriceWaterfall
       # @raise [ConfigurationError] if +name+ is not a non-empty Symbol or String, or a condition
       #   is not a callable taking +(item, ctx)+, +true+, +false+ or +nil+
       def initialize(name, condition: nil, skip_if: nil)
-        unless (name.is_a?(Symbol) || name.is_a?(String)) && !name.empty?
-          raise ConfigurationError, "step name must be a non-empty Symbol or String, got #{name.inspect}"
-        end
-
-        @name = name.to_sym
+        @name = build_name(name)
         configure do
           @condition = build_condition(condition, "condition:")
           @skip_if = build_condition(skip_if, "skip_if:")
@@ -45,9 +62,9 @@ module PriceWaterfall
       # @param cents [Integer] price before this step
       # @param item [Object] the item being priced, passed to callables
       # @param ctx [Object] the pricing context, passed to callables
-      # @return [Array(Integer, String)] price after this step and the trace note
+      # @return [Array(Integer, String)] price after this step and the frozen trace note
       # @raise [InvalidAmount] if the price going in or out, or a value from user code, is not
-      #   allowed; the message names the step
+      #   allowed, or the step's own checks fail unexpectedly; the message names the step
       # @raise [StepError] if user code raises anything, even one of the gem's own errors; the
       #   original exception is the +cause+
       def call(cents, item, ctx)
@@ -55,12 +72,24 @@ module PriceWaterfall
         return [cents, SKIPPED] unless active?(item, ctx)
 
         after, note = apply(cents, item, ctx)
-        [cents!(after, "result"), note]
-      rescue InvalidAmount => e
-        raise InvalidAmount.new("step #{name.inspect}: #{e.message}", step: name)
+        [cents!(after, "result"), note.frozen? ? note : note.dup.freeze]
+      rescue StepError
+        raise
+      rescue StandardError => e
+        raise InvalidAmount.new("step #{name.inspect}: #{describe_error(e)}", step: name)
       end
 
       private
+
+      def build_name(name)
+        return name.to_sym if (name.is_a?(Symbol) || name.is_a?(String)) && !name.empty?
+
+        raise ConfigurationError, "step name must be a non-empty Symbol or String, got #{name.inspect}"
+      rescue ConfigurationError
+        raise
+      rescue StandardError => e
+        raise ConfigurationError, "step name is invalid: #{e.class}: #{e.message}"
+      end
 
       # Only callables and booleans are accepted, so a typo such as +condition: :premium?+ or
       # +condition: "false"+ fails at build time instead of being truthy for everyone.
@@ -92,9 +121,12 @@ module PriceWaterfall
       # Runs build-time checks, reporting any problem as a ConfigurationError naming the step.
       def configure
         yield
-      rescue ConfigurationError, InvalidAmount => e
-        raise ConfigurationError.new("step #{name.inspect}: #{e.message}", step: name)
+      rescue StandardError => e
+        raise ConfigurationError.new("step #{name.inspect}: #{describe_error(e)}", step: name)
       end
+
+      # The gem's own errors already read well; anything else gets its class name.
+      def describe_error(error) = error.is_a?(Error) ? error.message : "#{error.class}: #{error.message}"
 
       # Checks the price going in; {Base} ignores it and overrides this.
       def input!(cents) = cents!(cents, "input price")

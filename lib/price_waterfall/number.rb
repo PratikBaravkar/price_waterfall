@@ -7,6 +7,9 @@ module PriceWaterfall
     # Numeric Strings accepted: "10", "12.5", ".5", "+3". No exponents, no thousands separators.
     PATTERN = /\A[+-]?(?:\d+(?:\.\d+)?|\.\d+)\z/
 
+    # Most decimal places {format} writes exactly.
+    MAX_DECIMALS = 20
+
     module_function
 
     # Converts +value+ to an exact Integer or Rational.
@@ -29,6 +32,30 @@ module PriceWaterfall
       else invalid(value, label)
       end
     end
+
+    # Writes a parsed, non-negative number for trace notes: exact decimals as decimals ("12",
+    # "9.5", "0.0000001"), anything else as its nearest Float ("0.3333333333333333").
+    #
+    # @param number [Integer, Rational] 0 or more
+    # @return [String]
+    # @example
+    #   Number.format(Rational(19, 2))  # => "9.5"
+    def format(number)
+      scale = decimal_places(number, MAX_DECIMALS)
+      return number.to_f.to_s if scale.nil?
+      return number.to_i.to_s if scale.zero?
+
+      whole, fraction = (number * (10**scale)).to_i.divmod(10**scale)
+      "#{whole}.#{fraction.to_s.rjust(scale, "0")}"
+    end
+
+    # @param number [Integer, Rational]
+    # @param max [Integer]
+    # @return [Integer, nil] how many decimal places write +number+ exactly, or +nil+ if more
+    #   than +max+ would be needed
+    # @example
+    #   Number.decimal_places(Rational(1, 8), 6)  # => 3
+    def decimal_places(number, max) = (0..max).find { |n| (number * (10**n)).denominator == 1 }
 
     # @api private
     def from_number(value, label)

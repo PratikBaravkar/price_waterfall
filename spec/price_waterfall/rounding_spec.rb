@@ -163,6 +163,31 @@ RSpec.describe PriceWaterfall::Rounding do
     end
   end
 
+  describe PriceWaterfall::Rounding::Rounder do
+    it "validates when built directly" do
+      expect { described_class.new(mode: :half_up, to: 0) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /positive Integer, got 0/)
+    end
+
+    it "normalizes a String mode when built directly" do
+      expect(described_class.new(mode: "half_up").mode).to eq(:half_up)
+    end
+
+    it "validates changes made with #with" do
+      expect { described_class.new(mode: :floor).with(to: 0) }.to raise_error(PriceWaterfall::ConfigurationError)
+    end
+
+    it "applies changes made with #with" do
+      expect(described_class.new(mode: :floor).with(mode: "ceiling")).to have_attributes(mode: :ceiling, to: 1)
+    end
+  end
+
+  describe ".round" do
+    it "rounds with an already checked configuration" do
+      expect(described_class.round(4139, :half_up, 5)).to eq(4140)
+    end
+  end
+
   describe ".normalize_mode" do
     it "returns the Symbol for a String name" do
       expect(described_class.normalize_mode("bankers")).to eq(:bankers)

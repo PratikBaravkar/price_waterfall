@@ -66,7 +66,7 @@ module PriceWaterfall
     #   Percentage.format(Rational(25, 2))  # => "12.5"
     #   Percentage.format(Rational(1, 3))   # => "~0.333333"
     def format(pct)
-      scale = (0..MAX_DECIMALS).find { |n| (pct * (10**n)).denominator == 1 }
+      scale = Number.decimal_places(pct, MAX_DECIMALS)
       return "~#{decimal(HALF_UP.call(pct * (10**MAX_DECIMALS)), MAX_DECIMALS)}" if scale.nil?
 
       decimal((pct * (10**scale)).to_i, scale)

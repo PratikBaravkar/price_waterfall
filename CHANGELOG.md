@@ -10,14 +10,20 @@
   BigDecimal amounts with `InvalidAmount`.
 - `PriceWaterfall::Rounding` accepts String mode names (`"half_up"`) as well as Symbols, matching
   the known names only; `Rounding.normalize_mode` does the lookup. `Rounding.rounder` checks a
-  configuration once and returns a frozen `Rounding::Rounder` (`mode`, `to`, `#call`).
+  configuration once and returns a frozen `Rounding::Rounder` (`mode`, `to`, `#call`); a `Rounder`
+  validates however it is built (`new`, `with`).
 - Step classes under `PriceWaterfall::Steps`: `Base`, `Override`, `Percent`, `Surcharge`, `Amount`,
   `Tiered`, `Round` and `Custom` (callable or block). Each returns the new price and a trace note
   (`-460 (10%)`, `skipped (qty 4 below 10)`, `half_up to 5`), supports `condition:` / `skip_if:`,
   is frozen on creation, checks the price going in and coming out, and names itself in every error.
   Any exception raised by user code, including the gem's own errors, is wrapped in `StepError`.
   `Round` is named `:rounding` unless given a name (`Round.new(:pre_tax, mode: :floor)`), so a
-  pipeline can round more than once. `Base` can't be conditional. A percentage change that rounds
+  pipeline can round more than once; a name that is also a mode (`Round.new(:floor)`) needs an
+  explicit `mode:`. `Base` can't be conditional. `Step`, `Callable` and `PercentageChange` are
+  abstract and can't be built. Trace notes are frozen.
+- Errors are handled at two boundaries: anything going wrong while a step is built comes out as
+  `ConfigurationError`, and while it runs as `InvalidAmount` (or `StepError` for user code), always
+  with the step's name. Tier minimums are parsed like quantities (`"+10"` works). A percentage change that rounds
   to 0 cents is recorded as skipped.
   `Tiered` accepts integer String and Symbol minimums (`"10"`, `:"10"`) as parsed JSON and YAML
   give them, and quantities may be numeric Strings (`"12"`); negative quantities are rejected.

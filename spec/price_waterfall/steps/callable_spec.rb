@@ -36,10 +36,14 @@ RSpec.describe PriceWaterfall::Steps::Callable do
                       "step :extra: callable must take (item, ctx), but it takes 0 arguments")
   end
 
+  it "can't be built itself, being abstract" do
+    expect { described_class.new(:extra, 5) }.to raise_error(PriceWaterfall::ConfigurationError, /is abstract/)
+  end
+
   it "turns an unexpected error from the value check into InvalidAmount naming the step" do
     fussy = Class.new(step_class) { def check_value(value) = value.fetch(:x) }
     expect { fussy.new(:extra, ->(_item, _ctx) { {} }).call(10, {}, {}) }
-      .to raise_error(PriceWaterfall::InvalidAmount, /\Astep :extra: invalid value \{\}: KeyError: key not found/)
+      .to raise_error(PriceWaterfall::InvalidAmount, /\Astep :extra: KeyError: key not found/)
   end
 
   it "passes condition options on to Step" do

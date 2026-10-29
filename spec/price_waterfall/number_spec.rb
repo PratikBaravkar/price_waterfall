@@ -59,4 +59,22 @@ RSpec.describe PriceWaterfall::Number do
       expect(described_class.parse(" .5 ", "qty")).to eq(Rational(1, 2))
     end
   end
+
+  describe ".format" do
+    it "writes a whole number without decimals" do
+      expect(described_class.format(Rational(12))).to eq("12")
+    end
+
+    it "writes an exact decimal" do
+      expect(described_class.format(Rational(19, 2))).to eq("9.5")
+    end
+
+    it "writes a tiny decimal exactly" do
+      expect(described_class.format(Rational(1, 10_000_000))).to eq("0.0000001")
+    end
+
+    it "writes a repeating decimal as its nearest Float" do
+      expect(described_class.format(Rational(1, 3))).to eq("0.3333333333333333")
+    end
+  end
 end

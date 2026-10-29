@@ -55,7 +55,7 @@ module PriceWaterfall
     # @example
     #   Rounding.apply(Rational(5, 2), mode: :bankers)  # => 2
     #   Rounding.apply(4139, mode: :half_up, to: 5)     # => 4140
-    def apply(value, mode:, to: 1) = rounder(mode, to:).call(value)
+    def apply(value, mode:, to: 1) = round(value, validate!(mode, to), to)
 
     # Checks the configuration once and returns a {Rounder} for it, for callers that round many
     # amounts the same way.
@@ -67,26 +67,50 @@ module PriceWaterfall
     # @example
     #   to_five = Rounding.rounder(:half_up, to: 5)
     #   to_five.call(4139)  # => 4140
-    def rounder(mode, to: 1) = Rounder.new(mode: validate!(mode, to), to:)
+    def rounder(mode, to: 1) = Rounder.new(mode:, to:)
 
-    # A checked rounding configuration: build it with {Rounding.rounder}, which validates
-    # +mode+ and +to+. Frozen, so it can be shared.
+    # Rounds with an already validated configuration; use {apply} or a {Rounder} instead.
+    #
+    # @api private
+    # @param value [Integer, Rational]
+    # @param mode [Symbol] an entry of {MODES}
+    # @param to [Integer] a positive Integer
+    # @return [Integer]
+    # @raise [InvalidAmount] if +value+ is not an Integer or Rational
+    def round(value, mode, to)
+      unless value.is_a?(Integer) || value.is_a?(Rational)
+        raise InvalidAmount, "amount must be Integer cents or a Rational, got #{value.class} #{value.inspect}"
+      end
+
+      ROUNDERS.fetch(mode).call(Rational(value) / to) * to
+    end
+
+    # A checked rounding configuration. Every way of building one ({Rounding.rounder}, +new+,
+    # +with+) validates +mode+ and +to+ and normalizes a String mode. Frozen, so it can be shared.
     #
     # @!attribute [r] mode
     #   @return [Symbol] one of {MODES}
     # @!attribute [r] to
     #   @return [Integer] round to a multiple of this many cents
     Rounder = Data.define(:mode, :to) do
+      # @param mode [Symbol, String] one of {MODES}
+      # @param to [Integer] round to a multiple of this many cents
+      # @raise [ConfigurationError] if +mode+ or +to+ is invalid
+      def initialize(mode:, to: 1)
+        super(mode: Rounding.validate!(mode, to), to:)
+      end
+
+      # Ruby 3.2's +Data#with+ skips +initialize+; build through +new+ so it is validated too.
+      #
+      # @param changes [Hash] new +mode:+ and/or +to:+
+      # @return [Rounder]
+      # @raise [ConfigurationError] if the result is invalid
+      def with(**changes) = self.class.new(**to_h, **changes)
+
       # @param value [Integer, Rational] amount in cents
       # @return [Integer] +value+ rounded to a multiple of {#to} using {#mode}
       # @raise [InvalidAmount] if +value+ is not an Integer or Rational
-      def call(value)
-        unless value.is_a?(Integer) || value.is_a?(Rational)
-          raise InvalidAmount, "amount must be Integer cents or a Rational, got #{value.class} #{value.inspect}"
-        end
-
-        ROUNDERS.fetch(mode).call(Rational(value) / to) * to
-      end
+      def call(value) = Rounding.round(value, mode, to)
     end
   end
 end

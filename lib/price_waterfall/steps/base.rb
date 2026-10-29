@@ -15,10 +15,11 @@ module PriceWaterfall
       # @raise [ConfigurationError] if +condition:+ or +skip_if:+ is given, or +input+ is invalid
       def initialize(name, input, condition: nil, skip_if: nil)
         super(name, input)
-        return if condition.nil? && skip_if.nil?
-
-        raise ConfigurationError.new("step #{self.name.inspect}: base can't take condition: or skip_if:, " \
-                                     "a pipeline always needs a starting price", step: self.name)
+        configure do
+          unless condition.nil? && skip_if.nil?
+            raise ConfigurationError, "base can't take condition: or skip_if:, a pipeline always needs a starting price"
+          end
+        end
       end
 
       private

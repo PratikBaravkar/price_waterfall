@@ -44,6 +44,8 @@ module PriceWaterfall
       return callable.parameters if callable.is_a?(Method)
 
       Object.instance_method(:method).bind_call(callable, :call).parameters
+    rescue NoMethodError
+      raise
     rescue NameError, TypeError
       nil
     end

@@ -8,6 +8,24 @@ RSpec.describe PriceWaterfall::Steps::Step do
   end
 
   describe ".new" do
+    it "can't build the abstract Step itself" do
+      expect { described_class.new(:bare) }.to raise_error(PriceWaterfall::ConfigurationError, /Step is abstract/)
+    end
+
+    it "builds a subclass, as abstract! is not inherited" do
+      expect(step_class.abstract?).to be(false)
+    end
+
+    it "rejects a name with an invalid encoding" do
+      expect { step_class.new("bad\xFF") }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name is invalid: EncodingError/)
+    end
+
+    it "reports an unexpected error while building as ConfigurationError naming the step" do
+      expect { PriceWaterfall::Steps::Percent.new(:promo, BasicObject.new) }
+        .to raise_error(an_instance_of(PriceWaterfall::ConfigurationError).and(having_attributes(step: :promo)))
+    end
+
     it "rejects a nil name" do
       expect { step_class.new(nil) }
         .to raise_error(PriceWaterfall::ConfigurationError, "step name must be a non-empty Symbol or String, got nil")
@@ -68,7 +86,20 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
   describe "#call" do
     it "raises NotImplementedError when a subclass does not implement apply" do
-      expect { described_class.new(:bare).call(1, {}, {}) }.to raise_error(NotImplementedError, /must implement #apply/)
+      expect { Class.new(described_class).new(:bare).call(1, {}, {}) }
+        .to raise_error(NotImplementedError, /must implement #apply/)
+    end
+
+    it "freezes the note" do
+      expect(step_class.new(:promo).call(10, {}, {}).last).to be_frozen
+    end
+
+    it "keeps the recorded note when the caller's String changes later" do
+      note = +"floor at cost"
+      step = PriceWaterfall::Steps::Custom.new(:custom) { |cents, _item, _ctx| [cents, note] }
+      recorded = step.call(10, {}, {}).last
+      note << "!"
+      expect(recorded).to eq("floor at cost")
     end
 
     it "names the step on InvalidAmount" do
@@ -92,9 +123,10 @@ RSpec.describe PriceWaterfall::Steps::Step do
       end
     end
 
-    it "does not blame user code for an error raised by the gem's own step code" do
+    it "reports an unexpected error in the step's own code as InvalidAmount, not as user code" do
       broken = Class.new(described_class) { def apply(*) = nil.upcase }
-      expect { broken.new(:broken).call(1, {}, {}) }.to raise_error(NoMethodError)
+      expect { broken.new(:broken).call(1, {}, {}) }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Astep :broken: NoMethodError: undefined method/)
     end
 
     it "applies the step" do

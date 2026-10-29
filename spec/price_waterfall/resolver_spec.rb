@@ -99,6 +99,14 @@ RSpec.describe PriceWaterfall::Resolver do
         expect(described_class.build(callable)).to equal(callable)
       end
 
+      it "lets a NoMethodError from reading the arity through instead of skipping the check" do
+        callable = Class.new do
+          def respond_to?(name, *) = name == :call || super
+          def respond_to_missing?(*) = nil.helper_that_does_not_exist
+        end.new
+        expect { described_class.build(callable) }.to raise_error(NoMethodError, /helper_that_does_not_exist/)
+      end
+
       it "rejects a callable with its own #method when the arity is wrong" do
         callable = Class.new do
           def method(*) = "GET"

@@ -6,6 +6,8 @@ module PriceWaterfall
     # up to whole cents. A +nil+ or zero percentage skips the step. Discounts are capped at 100%;
     # increases are not.
     class PercentageChange < Callable
+      abstract!
+
       private
 
       def apply(cents, item, ctx)

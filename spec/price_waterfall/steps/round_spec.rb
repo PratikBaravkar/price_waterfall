@@ -10,6 +10,15 @@ RSpec.describe PriceWaterfall::Steps::Round do
     expect { described_class.new(to: 0) }.to raise_error(PriceWaterfall::ConfigurationError, /positive Integer/)
   end
 
+  it "rejects a rounding mode given as the name, so it isn't silently half_up" do
+    expect { described_class.new(:floor) }
+      .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :floor: :floor is a rounding mode, not a name/)
+  end
+
+  it "accepts a mode name as the name when mode: is given too" do
+    expect(described_class.new(:floor, mode: :floor).name).to eq(:floor)
+  end
+
   it "rejects an invalid name" do
     expect { described_class.new("") }.to raise_error(PriceWaterfall::ConfigurationError, /step name/)
   end

@@ -12,9 +12,6 @@ module PriceWaterfall
     #   # qty 60 on 3500 -> 3150, trace note "-350 (10% at qty >= 50)"
     #   # qty 4          -> unchanged, trace note "skipped (qty 4 below 10)"
     class Tiered < Callable
-      # Tier minimums written as Strings or Symbols, as parsed JSON and YAML give them: "10", :"10".
-      INTEGER = /\A\d+\z/
-
       # @return [Array<Array(Integer, Rational)>] +[min_qty, pct]+ pairs, highest minimum first
       attr_reader :tiers
 
@@ -38,7 +35,7 @@ module PriceWaterfall
         return [cents, "skipped (no quantity)"] if qty.nil?
 
         min, pct = tiers.find { |tier_min, _| qty >= tier_min }
-        return [cents, "skipped (qty #{Percentage.format(Rational(qty))} below #{tiers.last.first})"] if min.nil?
+        return [cents, "skipped (qty #{Number.format(qty)} below #{tiers.last.first})"] if min.nil?
         return [cents, "skipped (0% at qty >= #{min})"] if pct.zero?
 
         Percentage.adjust(cents, pct, suffix: " at qty >= #{min}")
@@ -68,11 +65,14 @@ module PriceWaterfall
         raise ConfigurationError, "tier #{repeated} is given more than once" if repeated
       end
 
+      # Parsed like quantities (Symbols as their String form, as parsed JSON gives them), then
+      # required to be a positive whole number.
       def tier_min(min)
-        number = min.is_a?(String) || min.is_a?(Symbol) ? min.to_s : min
-        number = Integer(number, 10) if number.is_a?(String) && number.match?(INTEGER)
-        return number if number.is_a?(Integer) && number.positive?
+        number = Number.parse(min.is_a?(Symbol) ? min.to_s : min, "tier minimum")
+        return number.to_i if number.positive? && number == number.to_i
 
+        raise ConfigurationError, "tier minimum must be a positive Integer, got #{min.inspect}"
+      rescue InvalidAmount
         raise ConfigurationError, "tier minimum must be a positive Integer, got #{min.inspect}"
       end
 

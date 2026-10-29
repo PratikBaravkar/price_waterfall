@@ -19,6 +19,16 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
         .to raise_error(PriceWaterfall::ConfigurationError, /tier minimum must be a positive Integer, got 0/)
     end
 
+    it "rejects a fractional minimum" do
+      expect { described_class.new(:volume, { 10.5 => 5 }, quantity: 1) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /tier minimum must be a positive Integer, got 10.5/)
+    end
+
+    it "rejects a minimum with an invalid encoding" do
+      expect { described_class.new(:volume, { "1\xFF" => 5 }, quantity: 1) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /tier minimum must be a positive Integer/)
+    end
+
     it "rejects a String minimum that is not an integer" do
       expect { described_class.new(:volume, { "10.5" => 5 }, quantity: 1) }
         .to raise_error(PriceWaterfall::ConfigurationError, /tier minimum must be a positive Integer, got "10.5"/)
@@ -110,6 +120,15 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
 
   it "accepts a numeric String quantity, as JSON and request params give it" do
     expect(step.call(3500, { qty: "60" }, {})).to eq([3150, "-350 (10% at qty >= 50)"])
+  end
+
+  it "parses minimums like quantities, so \"+10\" works" do
+    expect(described_class.new(:volume, { "+10" => 5 }, quantity: 1).tiers).to eq([[10, 5]])
+  end
+
+  it "notes a tiny quantity exactly, not as ~0" do
+    expect(described_class.new(:volume, { 1 => 5 }, quantity: Rational(1, 10_000_000)).call(100, {}, {}))
+      .to eq([100, "skipped (qty 0.0000001 below 1)"])
   end
 
   it "notes a decimal quantity readably when skipping" do
