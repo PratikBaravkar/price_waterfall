@@ -8,6 +8,15 @@ RSpec.describe PriceWaterfall::Rounding do
           .to raise_error(PriceWaterfall::ConfigurationError, /unknown rounding mode :nearest/)
       end
 
+      it "raises on an unknown String mode" do
+        expect { described_class.apply(10, mode: "nearest") }
+          .to raise_error(PriceWaterfall::ConfigurationError, /unknown rounding mode "nearest"/)
+      end
+
+      it "raises on a mode that is neither Symbol nor String" do
+        expect { described_class.apply(10, mode: nil) }.to raise_error(PriceWaterfall::ConfigurationError)
+      end
+
       it "raises when to: is zero" do
         expect { described_class.apply(10, mode: :half_up, to: 0) }
           .to raise_error(PriceWaterfall::ConfigurationError, /positive Integer, got 0/)
@@ -113,12 +122,30 @@ RSpec.describe PriceWaterfall::Rounding do
       end
     end
 
+    it "accepts a String mode, as read from JSON or YAML" do
+      expect(described_class.apply(4139, mode: "half_up", to: 5)).to eq(4140)
+    end
+
     it "returns an Integer for Rational input" do
       expect(described_class.apply(Rational(4599, 10), mode: :half_up)).to be_an(Integer).and eq(460)
     end
 
     it "leaves an exact multiple unchanged" do
       expect(described_class.apply(4140, mode: :ceiling, to: 5)).to eq(4140)
+    end
+  end
+
+  describe ".normalize_mode" do
+    it "returns the Symbol for a String name" do
+      expect(described_class.normalize_mode("bankers")).to eq(:bankers)
+    end
+
+    it "returns a known Symbol unchanged" do
+      expect(described_class.normalize_mode(:ceiling)).to eq(:ceiling)
+    end
+
+    it "returns nil for an unknown name" do
+      expect(described_class.normalize_mode("nearest")).to be_nil
     end
   end
 end

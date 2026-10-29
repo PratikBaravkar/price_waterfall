@@ -1,0 +1,31 @@
+# frozen_string_literal: true
+
+RSpec.describe PriceWaterfall::Steps::Callable do
+  let(:step_class) do
+    Class.new(described_class) do
+      def apply(cents, item, ctx) = [cents + value(item, ctx), "added"]
+    end
+  end
+
+  it "wraps a literal input in a resolver" do
+    expect(step_class.new(:extra, 5).resolver).to be_a(PriceWaterfall::Values::Literal)
+  end
+
+  it "keeps a callable input as the resolver" do
+    fn = ->(item, _ctx) { item[:extra] }
+    expect(step_class.new(:extra, fn).resolver).to equal(fn)
+  end
+
+  it "resolves a literal value" do
+    expect(step_class.new(:extra, 5).call(10, {}, {})).to eq([15, "added"])
+  end
+
+  it "resolves a callable with the item and context" do
+    step = step_class.new(:extra, ->(item, ctx) { item[:a] + ctx[:b] })
+    expect(step.call(10, { a: 1 }, { b: 2 })).to eq([13, "added"])
+  end
+
+  it "passes condition options on to Step" do
+    expect(step_class.new(:extra, 5, condition: false).call(10, {}, {})).to eq([10, "skipped (condition)"])
+  end
+end

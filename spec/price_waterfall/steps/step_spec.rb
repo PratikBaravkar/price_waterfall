@@ -1,0 +1,134 @@
+# frozen_string_literal: true
+
+RSpec.describe PriceWaterfall::Steps::Step do
+  let(:step_class) do
+    Class.new(described_class) do
+      def apply(cents, item, _ctx) = [item.fetch(:result, cents + 1), "plus one"]
+    end
+  end
+
+  describe ".new" do
+    it "rejects a nil name" do
+      expect { step_class.new(nil) }
+        .to raise_error(PriceWaterfall::ConfigurationError, "step name must be a non-empty Symbol or String, got nil")
+    end
+
+    it "rejects an empty name" do
+      expect { step_class.new("") }.to raise_error(PriceWaterfall::ConfigurationError, /got ""/)
+    end
+
+    it "rejects an empty Symbol name" do
+      expect { step_class.new(:"") }.to raise_error(PriceWaterfall::ConfigurationError)
+    end
+
+    it "converts a String name to a Symbol" do
+      expect(step_class.new("promo").name).to eq(:promo)
+    end
+
+    it "returns a frozen step" do
+      expect(step_class.new(:promo)).to be_frozen
+    end
+  end
+
+  describe "#call" do
+    it "raises NotImplementedError when a subclass does not implement apply" do
+      expect { described_class.new(:bare).call(1, {}, {}) }.to raise_error(NotImplementedError, /must implement #apply/)
+    end
+
+    it "applies the step" do
+      expect(step_class.new(:promo).call(10, {}, {})).to eq([11, "plus one"])
+    end
+
+    context "with an invalid result" do
+      it "rejects a negative result, naming the step" do
+        expect { step_class.new(:promo).call(10, { result: -1 }, {}) }
+          .to raise_error(PriceWaterfall::InvalidAmount,
+                          "step :promo: result must be a non-negative Integer of cents, got Integer -1")
+      end
+
+      it "rejects a Float with a conversion hint" do
+        expect { step_class.new(:promo).call(10, { result: 45.99 }, {}) }
+          .to raise_error(PriceWaterfall::InvalidAmount, /got Float 45.99; convert to Integer cents first/)
+      end
+
+      it "rejects a String with a conversion hint" do
+        expect { step_class.new(:promo).call(10, { result: "45.99" }, {}) }
+          .to raise_error(PriceWaterfall::InvalidAmount, /\(price \* 100\).round.to_i/)
+      end
+
+      it "rejects a BigDecimal with a conversion hint" do
+        require "bigdecimal"
+        expect { step_class.new(:promo).call(10, { result: BigDecimal("45.99") }, {}) }
+          .to raise_error(PriceWaterfall::InvalidAmount, /got BigDecimal .*; convert/)
+      end
+
+      it "rejects a Rational without the decimal hint" do
+        expect { step_class.new(:promo).call(10, { result: Rational(1, 2) }, {}) }
+          .to raise_error(PriceWaterfall::InvalidAmount, %r{got Rational \(1/2\)\z})
+      end
+
+      it "rejects nil" do
+        expect { step_class.new(:promo).call(10, { result: nil }, {}) }
+          .to raise_error(PriceWaterfall::InvalidAmount, /got NilClass nil\z/)
+      end
+    end
+
+    context "when user code raises" do
+      let(:step) { step_class.new(:promo, condition: ->(_item, _ctx) { raise ArgumentError, "boom" }) }
+
+      it "wraps the error in StepError naming the step" do
+        expect { step.call(10, {}, {}) }
+          .to raise_error(PriceWaterfall::StepError, "step :promo failed: ArgumentError: boom")
+      end
+
+      it "keeps the step name on the error" do
+        expect { step.call(10, {}, {}) }.to raise_error(having_attributes(step: :promo))
+      end
+
+      it "keeps the original error as cause" do
+        expect { step.call(10, {}, {}) }.to raise_error(having_attributes(cause: an_instance_of(ArgumentError)))
+      end
+    end
+
+    it "lets the gem's own errors through unwrapped" do
+      step = step_class.new(:promo, condition: ->(*) { raise PriceWaterfall::ConfigurationError, "bad" })
+      expect { step.call(10, {}, {}) }.to raise_error(PriceWaterfall::ConfigurationError, "bad")
+    end
+
+    it "prefixes the step name to InvalidAmount raised by user code" do
+      step = step_class.new(:promo, condition: ->(*) { PriceWaterfall::Rounding.apply(1.5, mode: :half_up) })
+      expect { step.call(10, {}, {}) }.to raise_error(PriceWaterfall::InvalidAmount, /\Astep :promo: amount must be/)
+    end
+
+    context "with conditions" do
+      it "skips when if: is falsy" do
+        step = step_class.new(:promo, condition: ->(item, _ctx) { item[:vip] })
+        expect(step.call(10, {}, {})).to eq([10, "skipped (condition)"])
+      end
+
+      it "runs when if: is truthy" do
+        step = step_class.new(:promo, condition: ->(item, _ctx) { item[:vip] })
+        expect(step.call(10, { vip: true }, {})).to eq([11, "plus one"])
+      end
+
+      it "skips when unless: is truthy" do
+        step = step_class.new(:promo, skip_if: ->(_item, ctx) { ctx[:staff] })
+        expect(step.call(10, {}, { staff: true })).to eq([10, "skipped (condition)"])
+      end
+
+      it "runs when unless: is falsy" do
+        step = step_class.new(:promo, skip_if: ->(_item, ctx) { ctx[:staff] })
+        expect(step.call(10, {}, {})).to eq([11, "plus one"])
+      end
+
+      it "skips when if: passes but unless: matches" do
+        step = step_class.new(:promo, condition: true, skip_if: true)
+        expect(step.call(10, {}, {})).to eq([10, "skipped (condition)"])
+      end
+
+      it "accepts a literal false condition" do
+        expect(step_class.new(:promo, condition: false).call(10, {}, {})).to eq([10, "skipped (condition)"])
+      end
+    end
+  end
+end

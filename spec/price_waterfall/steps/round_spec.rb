@@ -1,0 +1,32 @@
+# frozen_string_literal: true
+
+RSpec.describe PriceWaterfall::Steps::Round do
+  it "rejects an unknown mode at define time" do
+    expect { described_class.new(mode: :nearest) }
+      .to raise_error(PriceWaterfall::ConfigurationError, /unknown rounding mode :nearest/)
+  end
+
+  it "rejects a bad to: at define time" do
+    expect { described_class.new(to: 0) }.to raise_error(PriceWaterfall::ConfigurationError, /positive Integer/)
+  end
+
+  it "is always named rounding" do
+    expect(described_class.new.name).to eq(:rounding)
+  end
+
+  it "defaults to half_up to 1" do
+    expect(described_class.new.call(4139, {}, {})).to eq([4139, "half_up to 1"])
+  end
+
+  it "rounds to a multiple of to:" do
+    expect(described_class.new(mode: :half_up, to: 5).call(4139, {}, {})).to eq([4140, "half_up to 5"])
+  end
+
+  it "accepts a String mode and stores it as a Symbol" do
+    expect(described_class.new(mode: "floor", to: 10).mode).to eq(:floor)
+  end
+
+  it "can be skipped by a condition" do
+    expect(described_class.new(to: 5, condition: false).call(4139, {}, {})).to eq([4139, "skipped (condition)"])
+  end
+end

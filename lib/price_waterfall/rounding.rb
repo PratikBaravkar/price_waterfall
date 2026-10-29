@@ -19,14 +19,23 @@ module PriceWaterfall
 
     module_function
 
+    # Looks up a rounding mode by Symbol or String name, so modes read from JSON or YAML work.
+    # Only the known names match; arbitrary Strings are never turned into Symbols.
+    #
+    # @param mode [Symbol, String]
+    # @return [Symbol, nil] the matching entry of {MODES}, or +nil+ if there is none
+    # @example
+    #   Rounding.normalize_mode("half_up")  # => :half_up
+    def normalize_mode(mode) = MODES.find { |known| known == mode || known.name == mode }
+
     # Checks a rounding configuration without rounding anything.
     #
-    # @param mode [Symbol] one of {MODES}
+    # @param mode [Symbol, String] one of {MODES}
     # @param to [Integer] round to a multiple of this many cents
     # @return [void]
     # @raise [ConfigurationError] if +mode+ is unknown or +to+ is not a positive Integer
     def validate!(mode, to)
-      unless MODES.include?(mode)
+      unless normalize_mode(mode)
         raise ConfigurationError, "unknown rounding mode #{mode.inspect} (expected one of: #{MODES.join(", ")})"
       end
       return if to.is_a?(Integer) && to.positive?
@@ -37,7 +46,7 @@ module PriceWaterfall
     # Rounds +value+ to a multiple of +to+ using +mode+.
     #
     # @param value [Integer, Rational] amount in cents; Floats and other types are rejected
-    # @param mode [Symbol] one of {MODES}
+    # @param mode [Symbol, String] one of {MODES}
     # @param to [Integer] round to a multiple of this many cents
     # @return [Integer] rounded amount in cents
     # @raise [ConfigurationError] if +mode+ or +to+ is invalid (re-checked on every direct call)
@@ -51,7 +60,7 @@ module PriceWaterfall
         raise InvalidAmount, "amount must be Integer cents or a Rational, got #{value.class} #{value.inspect}"
       end
 
-      ROUNDERS.fetch(mode).call(Rational(value) / to) * to
+      ROUNDERS.fetch(normalize_mode(mode)).call(Rational(value) / to) * to
     end
   end
 end
