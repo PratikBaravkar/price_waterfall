@@ -3,7 +3,7 @@
 RSpec.describe PriceWaterfall::Steps::Round do
   it "rejects an unknown mode at define time" do
     expect { described_class.new(mode: :nearest) }
-      .to raise_error(PriceWaterfall::ConfigurationError, /unknown rounding mode :nearest/)
+      .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :rounding: unknown rounding mode :nearest/)
   end
 
   it "rejects a bad to: at define time" do

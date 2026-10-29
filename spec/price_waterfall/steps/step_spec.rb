@@ -17,6 +17,16 @@ RSpec.describe PriceWaterfall::Steps::Step do
       expect { step_class.new("") }.to raise_error(PriceWaterfall::ConfigurationError, /got ""/)
     end
 
+    it "rejects a condition callable that does not take (item, ctx)" do
+      expect { step_class.new(:promo, condition: ->(item) { item }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :promo: callable must take \(item, ctx\)/)
+    end
+
+    it "rejects a skip_if: callable that does not take (item, ctx)" do
+      expect { step_class.new(:promo, skip_if: -> { true }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /takes 0 argument/)
+    end
+
     it "rejects an empty Symbol name" do
       expect { step_class.new(:"") }.to raise_error(PriceWaterfall::ConfigurationError)
     end
@@ -33,6 +43,28 @@ RSpec.describe PriceWaterfall::Steps::Step do
   describe "#call" do
     it "raises NotImplementedError when a subclass does not implement apply" do
       expect { described_class.new(:bare).call(1, {}, {}) }.to raise_error(NotImplementedError, /must implement #apply/)
+    end
+
+    context "with an invalid input price" do
+      it "rejects nil, naming the step" do
+        expect { step_class.new(:promo).call(nil, {}, {}) }
+          .to raise_error(PriceWaterfall::InvalidAmount,
+                          "step :promo: input price must be a non-negative Integer of cents, got NilClass nil")
+      end
+
+      it "rejects a Float" do
+        expect { step_class.new(:promo).call(10.5, {}, {}) }
+          .to raise_error(PriceWaterfall::InvalidAmount, /\Astep :promo: input price .* got Float 10.5/)
+      end
+
+      it "rejects a negative price" do
+        expect { step_class.new(:promo).call(-1, {}, {}) }.to raise_error(PriceWaterfall::InvalidAmount, /input price/)
+      end
+    end
+
+    it "does not blame user code for an error raised by the gem's own step code" do
+      broken = Class.new(described_class) { def apply(*) = nil.upcase }
+      expect { broken.new(:broken).call(1, {}, {}) }.to raise_error(NoMethodError)
     end
 
     it "applies the step" do

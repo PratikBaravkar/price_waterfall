@@ -25,6 +25,17 @@ RSpec.describe PriceWaterfall::Steps::Callable do
     expect(step.call(10, { a: 1 }, { b: 2 })).to eq([13, "added"])
   end
 
+  it "checks and converts a literal once, when the step is built" do
+    percent = PriceWaterfall::Steps::Percent.new(:promo, "12.5")
+    expect(percent.resolver.value).to eq(Rational(25, 2))
+  end
+
+  it "rejects a callable that does not take (item, ctx)" do
+    expect { step_class.new(:extra, -> { 5 }) }
+      .to raise_error(PriceWaterfall::ConfigurationError,
+                      "step :extra: callable must take (item, ctx), but it takes 0 argument(s)")
+  end
+
   it "passes condition options on to Step" do
     expect(step_class.new(:extra, 5, condition: false).call(10, {}, {})).to eq([10, "skipped (condition)"])
   end

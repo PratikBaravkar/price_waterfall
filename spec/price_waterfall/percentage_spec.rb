@@ -93,6 +93,21 @@ RSpec.describe PriceWaterfall::Percentage do
     end
   end
 
+  describe ".adjust" do
+    it "subtracts the share by default" do
+      expect(described_class.adjust(4599, Rational(10))).to eq([4139, "-460 (10%)"])
+    end
+
+    it "adds the share when increasing" do
+      expect(described_class.adjust(4599, Rational(5), increase: true)).to eq([4829, "+230 (5%)"])
+    end
+
+    it "appends the suffix inside the note" do
+      expect(described_class.adjust(3500, Rational(10), suffix: " at qty >= 50"))
+        .to eq([3150, "-350 (10% at qty >= 50)"])
+    end
+  end
+
   describe ".format" do
     it "prints a whole percentage without decimals" do
       expect(described_class.format(Rational(10))).to eq("10")

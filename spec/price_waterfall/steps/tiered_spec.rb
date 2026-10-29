@@ -36,9 +36,46 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
     end
   end
 
-  it "rejects a quantity that is not a number" do
-    expect { step.call(4000, { qty: "60" }, {}) }
-      .to raise_error(PriceWaterfall::InvalidAmount, 'step :volume: quantity must be a number, got String "60"')
+  context "with an invalid quantity" do
+    it "rejects a literal that is not a number at define time" do
+      expect { described_class.new(:volume, { 10 => 5 }, quantity: "ten") }
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        'step :volume: quantity must be a finite number, got String "ten"')
+    end
+
+    it "rejects a callable that does not take (item, ctx)" do
+      expect { described_class.new(:volume, { 10 => 5 }, quantity: -> { 60 }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :volume: callable must take \(item, ctx\)/)
+    end
+
+    it "rejects a String at call time" do
+      expect { step.call(4000, { qty: "60" }, {}) }
+        .to raise_error(PriceWaterfall::InvalidAmount,
+                        'step :volume: quantity must be a finite number, got String "60"')
+    end
+
+    it "rejects NaN" do
+      expect { step.call(4000, { qty: Float::NAN }, {}) }.to raise_error(PriceWaterfall::InvalidAmount, /got Float NaN/)
+    end
+
+    it "rejects Infinity" do
+      expect { step.call(4000, { qty: Float::INFINITY }, {}) }
+        .to raise_error(PriceWaterfall::InvalidAmount, /got Float Infinity/)
+    end
+
+    it "rejects a Complex number" do
+      expect { step.call(4000, { qty: Complex(1, 1) }, {}) }.to raise_error(PriceWaterfall::InvalidAmount, /Complex/)
+    end
+  end
+
+  it "accepts a literal nil quantity and skips" do
+    expect(described_class.new(:volume, { 10 => 5 }, quantity: nil).call(4000, {}, {}))
+      .to eq([4000, "skipped (no quantity)"])
+  end
+
+  it "skips a 0% tier instead of noting a zero discount" do
+    expect(described_class.new(:volume, { 1 => 0, 10 => 5 }, quantity: 3).call(4000, {}, {}))
+      .to eq([4000, "skipped (0% at qty >= 1)"])
   end
 
   it "skips when the quantity is nil" do

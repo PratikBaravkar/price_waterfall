@@ -23,5 +23,61 @@ RSpec.describe PriceWaterfall::Resolver do
     it "wraps false so a literal condition can turn a step off" do
       expect(described_class.build(false).call({}, {})).to be(false)
     end
+
+    context "with a callable's arity" do
+      it "rejects a lambda taking no arguments" do
+        expect { described_class.build(-> { 10 }) }
+          .to raise_error(PriceWaterfall::ConfigurationError,
+                          "callable must take (item, ctx), but it takes 0 argument(s)")
+      end
+
+      it "rejects a lambda taking three arguments" do
+        expect { described_class.build(->(_a, _b, _c) { 10 }) }
+          .to raise_error(PriceWaterfall::ConfigurationError, /takes 3 argument/)
+      end
+
+      it "rejects a lambda needing more required arguments than given" do
+        expect { described_class.build(->(_a, _b, _c, *_rest) { 10 }) }
+          .to raise_error(PriceWaterfall::ConfigurationError, /takes -4 argument/)
+      end
+
+      it "accepts a lambda with optional arguments" do
+        fn = ->(_item, _ctx = nil, *_rest) { 10 }
+        expect(described_class.build(fn)).to equal(fn)
+      end
+
+      it "accepts a proc whatever its parameters, as blocks ignore extra arguments" do
+        fn = proc { 10 }
+        expect(described_class.build(fn)).to equal(fn)
+      end
+
+      it "rejects a Method with the wrong arity" do
+        expect { described_class.build(1.method(:+)) }.to raise_error(PriceWaterfall::ConfigurationError, /takes 1/)
+      end
+
+      it "rejects an object whose call method has the wrong arity" do
+        callable = Class.new { def call = 7 }.new
+        expect { described_class.build(callable) }.to raise_error(PriceWaterfall::ConfigurationError, /takes 0/)
+      end
+
+      it "accepts an object that answers call through method_missing" do
+        callable = Class.new do
+          def respond_to_missing?(name, include_all = false) = name == :call || super
+          def method_missing(name, *args) = name == :call ? args.size : super
+        end.new
+        expect(described_class.build(callable)).to equal(callable)
+      end
+
+      it "accepts an object that only overrides respond_to?, as its arity can't be read" do
+        callable = Class.new { def respond_to?(name, *) = name == :call || super }.new
+        expect(described_class.build(callable)).to equal(callable)
+      end
+    end
+  end
+
+  describe ".check_arity!" do
+    it "accepts a lambda with the right number of arguments" do
+      expect { described_class.check_arity!(->(_a, _b, _c) {}, 3, "(cents, item, ctx)") }.not_to raise_error
+    end
   end
 end

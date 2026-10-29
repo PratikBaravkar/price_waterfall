@@ -37,6 +37,22 @@ module PriceWaterfall
     #   Percentage.of(4599, 10)  # => 460
     def of(cents, pct) = Rounding.apply(Rational(cents) * pct / 100, mode: :half_up)
 
+    # Takes +pct+ percent off +cents+, or adds it, and builds the trace note.
+    #
+    # @param cents [Integer]
+    # @param pct [Rational] a percentage from {parse}
+    # @param increase [Boolean] true to add the share, false to subtract it
+    # @param suffix [String] appended inside the note's parentheses
+    # @return [Array(Integer, String)] new price and trace note
+    # @example
+    #   Percentage.adjust(4599, 10)                  # => [4139, "-460 (10%)"]
+    #   Percentage.adjust(4599, 5, increase: true)   # => [4829, "+230 (5%)"]
+    def adjust(cents, pct, increase: false, suffix: "")
+      share = of(cents, pct)
+      after = increase ? cents + share : cents - share
+      [after, "#{increase ? "+" : "-"}#{share} (#{format(pct)}%#{suffix})"]
+    end
+
     # Formats a percentage for trace notes without the % sign.
     #
     # @param pct [Rational]

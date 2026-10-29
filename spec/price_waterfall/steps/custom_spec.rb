@@ -5,9 +5,24 @@ RSpec.describe PriceWaterfall::Steps::Custom do
     described_class.new(:min_margin, ->(cents, item, _ctx) { [[cents, item[:cost_cents]].max, "floor at cost"] })
   end
 
+  it "rejects a callable and a block together" do
+    expect { described_class.new(:c, ->(*) { [1, ""] }) { |cents, _item, _ctx| [cents, ""] } }
+      .to raise_error(PriceWaterfall::ConfigurationError, "step :c: takes a callable or a block, not both")
+  end
+
+  it "rejects a lambda that does not take (cents, item, ctx)" do
+    expect { described_class.new(:c, ->(cents, _item) { [cents, ""] }) }
+      .to raise_error(PriceWaterfall::ConfigurationError,
+                      "step :c: callable must take (cents, item, ctx), but it takes 2 argument(s)")
+  end
+
+  it "rejects a missing callable and block" do
+    expect { described_class.new(:c) }.to raise_error(PriceWaterfall::ConfigurationError, /needs a block or callable/)
+  end
+
   it "rejects a callable that does not respond to call" do
-    expect { described_class.new(:min_margin, nil) }
-      .to raise_error(PriceWaterfall::ConfigurationError, "step :min_margin: needs a block or callable, got nil")
+    expect { described_class.new(:min_margin, 5) }
+      .to raise_error(PriceWaterfall::ConfigurationError, "step :min_margin: needs a block or callable, got 5")
   end
 
   it "rejects a result that is not an Array" do
@@ -39,8 +54,12 @@ RSpec.describe PriceWaterfall::Steps::Custom do
     expect(step.call(1000, { cost_cents: 1200 }, {})).to eq([1200, "floor at cost"])
   end
 
-  it "accepts a block converted to a proc" do
-    step = described_class.new(:noop, proc { |cents, _item, _ctx| [cents, "unchanged"] })
+  it "accepts a block" do
+    step = described_class.new(:noop) { |cents, _item, _ctx| [cents, "unchanged"] }
     expect(step.call(1000, {}, {})).to eq([1000, "unchanged"])
+  end
+
+  it "keeps the block as its callable" do
+    expect(described_class.new(:noop) { |cents, _item, _ctx| [cents, ""] }.callable).to be_a(Proc)
   end
 end

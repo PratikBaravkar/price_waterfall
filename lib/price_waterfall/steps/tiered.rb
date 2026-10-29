@@ -18,38 +18,41 @@ module PriceWaterfall
       #
       # @param name [Symbol, String]
       # @param tiers [Hash{Integer => Integer, Rational, Float, BigDecimal, String}] minimum quantity => percentage
-      # @param quantity [#call, Object] callable +(item, ctx)+ or a literal
-      # @raise [ConfigurationError] if +tiers+ is empty, a key is not a positive Integer or a
-      #   percentage is invalid
+      # @param quantity [#call, Object] callable +(item, ctx)+ or a literal number
+      # @raise [ConfigurationError] if +tiers+ is empty, a key is not a positive Integer, a
+      #   percentage is invalid, or +quantity+ is a literal that is not a finite number
       def initialize(name, tiers, quantity:, **)
         super(name, **)
-        @tiers = build_tiers(tiers)
-        @quantity = Resolver.build(quantity)
+        configure do
+          @tiers = build_tiers(tiers)
+          @quantity = Resolver.build(quantity)
+          quantity!(@quantity.value) if @quantity.is_a?(Values::Literal) && !@quantity.value.nil?
+        end
       end
 
       private
 
       def apply(cents, item, ctx)
-        qty = quantity.call(item, ctx)
+        qty = invoke(quantity, item, ctx)
         return [cents, "skipped (no quantity)"] if qty.nil?
 
         quantity!(qty)
         min, pct = tiers.find { |tier_min, _| qty >= tier_min }
         return [cents, "skipped (qty #{qty} below #{tiers.last.first})"] if min.nil?
+        return [cents, "skipped (0% at qty >= #{min})"] if pct.zero?
 
-        discount = Percentage.of(cents, pct)
-        [cents - discount, "-#{discount} (#{Percentage.format(pct)}% at qty >= #{min})"]
+        Percentage.adjust(cents, pct, suffix: " at qty >= #{min}")
       end
 
       def quantity!(qty)
-        return qty if qty.is_a?(Numeric) && qty.real?
+        return qty if qty.is_a?(Numeric) && qty.real? && qty.finite?
 
-        raise InvalidAmount, "quantity must be a number, got #{qty.class} #{qty.inspect}"
+        raise InvalidAmount, "quantity must be a finite number, got #{qty.class} #{qty.inspect}"
       end
 
       def build_tiers(tiers)
         unless tiers.is_a?(Hash) && !tiers.empty?
-          raise ConfigurationError, "step #{name.inspect}: tiers must be a non-empty Hash, got #{tiers.inspect}"
+          raise ConfigurationError, "tiers must be a non-empty Hash, got #{tiers.inspect}"
         end
 
         tiers.map { |min, pct| [tier_min(min), tier_pct(min, pct)].freeze }.sort_by { |min, _| -min }.freeze
@@ -58,13 +61,13 @@ module PriceWaterfall
       def tier_min(min)
         return min if min.is_a?(Integer) && min.positive?
 
-        raise ConfigurationError, "step #{name.inspect}: tier minimum must be a positive Integer, got #{min.inspect}"
+        raise ConfigurationError, "tier minimum must be a positive Integer, got #{min.inspect}"
       end
 
       def tier_pct(min, pct)
-        Percentage.parse(pct) || raise(InvalidAmount, "percentage is missing")
+        Percentage.parse(pct) || raise(ConfigurationError, "tier #{min}: percentage is missing")
       rescue InvalidAmount => e
-        raise ConfigurationError, "step #{name.inspect}: tier #{min}: #{e.message}"
+        raise ConfigurationError, "tier #{min}: #{e.message}"
       end
     end
   end
