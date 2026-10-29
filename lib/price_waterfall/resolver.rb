@@ -43,8 +43,8 @@ module PriceWaterfall
       return callable.lambda? ? callable.parameters : nil if callable.is_a?(Proc)
       return callable.parameters if callable.is_a?(Method)
 
-      callable.method(:call).parameters
-    rescue NameError
+      Object.instance_method(:method).bind_call(callable, :call).parameters
+    rescue NameError, TypeError
       nil
     end
 

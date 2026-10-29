@@ -3,8 +3,9 @@
 ### Added
 
 - Error classes: `PriceWaterfall::Error` (base), `ConfigurationError`, `InvalidAmount` and
-  `StepError` (exposes the failing `#step` and the original exception as `#cause`).
-- `PriceWaterfall::Rounding.apply` / `.validate!`: exact Rational rounding to a multiple
+  `StepError` (keeps the original exception as `#cause`). Every error raised by or inside a step
+  carries the step's name in `#step`.
+- `PriceWaterfall::Rounding.apply` / `.validate!` (returns the normalized mode): exact Rational rounding to a multiple
   of N cents with `half_up`, `bankers`, `ceiling` and `floor` modes. Rejects Float, String, nil and
   BigDecimal amounts with `InvalidAmount`.
 - `PriceWaterfall::Rounding` accepts String mode names (`"half_up"`) as well as Symbols, matching
@@ -16,7 +17,12 @@
   is frozen on creation, checks the price going in and coming out, and names itself in every error.
   Any exception raised by user code, including the gem's own errors, is wrapped in `StepError`.
   `Round` is named `:rounding` unless given `name:`, so a pipeline can round more than once.
-  `Tiered` accepts integer String minimums (`"10"`) as JSON and YAML give them.
+  `Tiered` accepts integer String and Symbol minimums (`"10"`, `:"10"`) as parsed JSON and YAML
+  give them.
+- `condition:` / `skip_if:` accept only a callable `(item, ctx)`, `true` or `false`, so a typo such
+  as `condition: :premium?` or `"false"` fails at build time instead of applying to everyone.
+- Percentages for `Percent` and `Tiered` must be in `0..100`; `Surcharge` allows any
+  non-negative percentage.
 - Steps take a Ruby callable `(item, ctx)` or a literal value. Literals are checked and converted
   once when the step is built, and callables must accept `(item, ctx)`, checked against their
   required and optional parameters (`ConfigurationError`);

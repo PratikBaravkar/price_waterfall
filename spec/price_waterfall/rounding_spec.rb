@@ -135,6 +135,12 @@ RSpec.describe PriceWaterfall::Rounding do
     end
   end
 
+  describe ".validate!" do
+    it "returns the mode as a Symbol" do
+      expect(described_class.validate!("half_up", 5)).to eq(:half_up)
+    end
+  end
+
   describe ".rounder" do
     it "rejects a bad configuration up front" do
       expect { described_class.rounder(:nearest) }.to raise_error(PriceWaterfall::ConfigurationError)

@@ -19,18 +19,21 @@ module PriceWaterfall
     # Floats go through their decimal String form, so +12.5+ becomes exactly +25/2+.
     #
     # @param value [Integer, Rational, Float, BigDecimal, String, nil]
+    # @param max [Integer, nil] upper bound; +nil+ for none (surcharges can exceed 100%)
     # @return [Rational, nil] +nil+ when +value+ is +nil+
-    # @raise [InvalidAmount] if +value+ is not a finite real number or is outside +0..100+
+    # @raise [InvalidAmount] if +value+ is not a finite real number, is negative or is above +max+
     # @example
-    #   Percentage.parse(12.5)    # => (25/2)
-    #   Percentage.parse("10")    # => (10/1)
-    def parse(value)
+    #   Percentage.parse(12.5)              # => (25/2)
+    #   Percentage.parse("10")              # => (10/1)
+    #   Percentage.parse(150, max: nil)     # => (150/1)
+    def parse(value, max: 100)
       return nil if value.nil?
 
       pct = to_rational(value)
-      return pct if pct.between?(0, 100)
+      return pct unless pct.negative? || (max && pct > max)
 
-      raise InvalidAmount, "percentage must be between 0 and 100, got #{value.inspect}"
+      range = max ? "between 0 and #{max}" : "0 or more"
+      raise InvalidAmount, "percentage must be #{range}, got #{value.inspect}"
     end
 
     # @param cents [Integer]
@@ -66,7 +69,7 @@ module PriceWaterfall
     #   Percentage.format(Rational(1, 3))   # => "~0.333333"
     def format(pct)
       scale = (0..MAX_DECIMALS).find { |n| (pct * (10**n)).denominator == 1 }
-      return "~#{decimal(Rounding.apply(pct * (10**MAX_DECIMALS), mode: :half_up), MAX_DECIMALS)}" if scale.nil?
+      return "~#{decimal(HALF_UP.call(pct * (10**MAX_DECIMALS)), MAX_DECIMALS)}" if scale.nil?
 
       decimal((pct * (10**scale)).to_i, scale)
     end

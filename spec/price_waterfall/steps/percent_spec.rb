@@ -13,6 +13,10 @@ RSpec.describe PriceWaterfall::Steps::Percent do
       .to raise_error(PriceWaterfall::InvalidAmount, /\Astep :customer_tier: percentage must be between 0 and 100/)
   end
 
+  it "still caps a discount at 100%, unlike a surcharge" do
+    expect { described_class.new(:promo, 150) }.to raise_error(PriceWaterfall::ConfigurationError, /between 0 and 100/)
+  end
+
   it "rejects a percentage above 100 at call time" do
     expect { step.call(4599, {}, { tier_discount: 101 }) }.to raise_error(PriceWaterfall::InvalidAmount)
   end

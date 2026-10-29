@@ -3,7 +3,8 @@
 module PriceWaterfall
   module Steps
     # Abstract base for {Percent} and {Surcharge}: changes the price by a percentage, rounded half
-    # up to whole cents. A +nil+ or zero percentage skips the step.
+    # up to whole cents. A +nil+ or zero percentage skips the step. Discounts are capped at 100%;
+    # increases are not.
     class PercentageChange < Callable
       private
 
@@ -14,7 +15,7 @@ module PriceWaterfall
         Percentage.adjust(cents, pct, increase: increase?)
       end
 
-      def check_value(value) = Percentage.parse(value)
+      def check_value(value) = Percentage.parse(value, max: increase? ? nil : 100)
 
       # @return [Boolean] true to add the percentage, false to subtract it
       def increase? = raise(NotImplementedError, "#{self.class} must implement #increase?")

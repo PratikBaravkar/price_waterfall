@@ -46,6 +46,15 @@ RSpec.describe PriceWaterfall::Percentage do
       end
     end
 
+    it "allows any non-negative percentage with max: nil" do
+      expect(described_class.parse(250, max: nil)).to eq(250)
+    end
+
+    it "still rejects a negative percentage with max: nil" do
+      expect { described_class.parse(-1, max: nil) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "percentage must be 0 or more, got -1")
+    end
+
     it "returns nil for nil" do
       expect(described_class.parse(nil)).to be_nil
     end

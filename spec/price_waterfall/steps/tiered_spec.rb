@@ -26,7 +26,12 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
 
     it "rejects a zero String minimum" do
       expect { described_class.new(:volume, { "0" => 5 }, quantity: 1) }
-        .to raise_error(PriceWaterfall::ConfigurationError, /got 0/)
+        .to raise_error(PriceWaterfall::ConfigurationError, /got "0"/)
+    end
+
+    it "rejects a Symbol minimum that is not an integer" do
+      expect { described_class.new(:volume, { abc: 5 }, quantity: 1) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /got :abc/)
     end
 
     it "rejects a minimum given as both String and Integer" do
@@ -80,6 +85,10 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
 
   it "accepts integer String minimums, as JSON and YAML give them" do
     expect(described_class.new(:volume, { "10" => 5, "50" => 10 }, quantity: 1).tiers).to eq([[50, 10], [10, 5]])
+  end
+
+  it "accepts integer Symbol minimums, as JSON parsed with symbolize_names gives them" do
+    expect(described_class.new(:volume, { "10": 5, "50": 10 }, quantity: 1).tiers).to eq([[50, 10], [10, 5]])
   end
 
   it "accepts a literal nil quantity and skips" do

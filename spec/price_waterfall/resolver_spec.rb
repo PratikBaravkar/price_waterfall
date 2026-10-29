@@ -90,6 +90,22 @@ RSpec.describe PriceWaterfall::Resolver do
         callable = Class.new { def respond_to?(name, *) = name == :call || super }.new
         expect(described_class.build(callable)).to equal(callable)
       end
+
+      it "reads the arity of a callable that defines its own #method" do
+        callable = Class.new do
+          def method(*) = "GET"
+          def call(item, _ctx) = item
+        end.new
+        expect(described_class.build(callable)).to equal(callable)
+      end
+
+      it "rejects a callable with its own #method when the arity is wrong" do
+        callable = Class.new do
+          def method(*) = "GET"
+          def call = 1
+        end.new
+        expect { described_class.build(callable) }.to raise_error(PriceWaterfall::ConfigurationError, /takes 0/)
+      end
     end
   end
 

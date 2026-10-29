@@ -21,8 +21,10 @@ module PriceWaterfall
       # @raise [ConfigurationError] if +name+, +mode+ or +to+ is invalid
       def initialize(name: :rounding, mode: :half_up, to: 1, **)
         super(name, **)
-        configure { @rounder = Rounding.rounder(mode, to:) }
-        @mode = Rounding.normalize_mode(mode)
+        configure do
+          @mode = Rounding.validate!(mode, to)
+          @rounder = Rounding.rounder(@mode, to:)
+        end
         @to = to
       end
 

@@ -27,6 +27,32 @@ RSpec.describe PriceWaterfall::Steps::Step do
         .to raise_error(PriceWaterfall::ConfigurationError, /takes 0 argument/)
     end
 
+    context "with a literal condition" do
+      it "rejects a Symbol, so a typo can't discount everyone" do
+        expect { step_class.new(:promo, condition: :premium?) }
+          .to raise_error(PriceWaterfall::ConfigurationError,
+                          "step :promo: condition: must be a callable (item, ctx), true or false, got :premium?")
+      end
+
+      it "rejects the String \"false\"" do
+        expect { step_class.new(:promo, condition: "false") }
+          .to raise_error(PriceWaterfall::ConfigurationError, /condition: must be .* got "false"/)
+      end
+
+      it "rejects 0" do
+        expect { step_class.new(:promo, condition: 0) }.to raise_error(PriceWaterfall::ConfigurationError, /got 0/)
+      end
+
+      it "rejects the String \"false\" for skip_if:" do
+        expect { step_class.new(:promo, skip_if: "false") }
+          .to raise_error(PriceWaterfall::ConfigurationError, /skip_if: must be .* got "false"/)
+      end
+
+      it "names the step on the error" do
+        expect { step_class.new(:promo, condition: 0) }.to raise_error(having_attributes(step: :promo))
+      end
+    end
+
     it "rejects an empty Symbol name" do
       expect { step_class.new(:"") }.to raise_error(PriceWaterfall::ConfigurationError)
     end
@@ -43,6 +69,10 @@ RSpec.describe PriceWaterfall::Steps::Step do
   describe "#call" do
     it "raises NotImplementedError when a subclass does not implement apply" do
       expect { described_class.new(:bare).call(1, {}, {}) }.to raise_error(NotImplementedError, /must implement #apply/)
+    end
+
+    it "names the step on InvalidAmount" do
+      expect { step_class.new(:promo).call(nil, {}, {}) }.to raise_error(having_attributes(step: :promo))
     end
 
     context "with an invalid input price" do

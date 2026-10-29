@@ -8,9 +8,13 @@ RSpec.describe PriceWaterfall::Steps::Surcharge do
       .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :fee: percentage must be a number/)
   end
 
-  it "rejects a percentage above 100 at call time" do
-    expect { described_class.new(:fee, ->(*) { 120 }).call(4599, {}, {}) }
-      .to raise_error(PriceWaterfall::InvalidAmount, /\Astep :fee: percentage must be between 0 and 100/)
+  it "rejects a negative percentage at call time" do
+    expect { described_class.new(:fee, ->(*) { -5 }).call(4599, {}, {}) }
+      .to raise_error(PriceWaterfall::InvalidAmount, "step :fee: percentage must be 0 or more, got -5")
+  end
+
+  it "allows a surcharge above 100%" do
+    expect(described_class.new(:markup, 150).call(1000, {}, {})).to eq([2500, "+1500 (150%)"])
   end
 
   it "skips when the percentage is nil" do

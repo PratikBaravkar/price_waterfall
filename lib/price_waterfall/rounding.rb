@@ -32,13 +32,14 @@ module PriceWaterfall
     #
     # @param mode [Symbol, String] one of {MODES}
     # @param to [Integer] round to a multiple of this many cents
-    # @return [void]
+    # @return [Symbol] the mode as an entry of {MODES}
     # @raise [ConfigurationError] if +mode+ is unknown or +to+ is not a positive Integer
     def validate!(mode, to)
-      unless normalize_mode(mode)
+      normalized = normalize_mode(mode)
+      unless normalized
         raise ConfigurationError, "unknown rounding mode #{mode.inspect} (expected one of: #{MODES.join(", ")})"
       end
-      return if to.is_a?(Integer) && to.positive?
+      return normalized if to.is_a?(Integer) && to.positive?
 
       raise ConfigurationError, "rounding to: must be a positive Integer, got #{to.inspect}"
     end
@@ -54,7 +55,7 @@ module PriceWaterfall
     # @example
     #   Rounding.apply(Rational(5, 2), mode: :bankers)  # => 2
     #   Rounding.apply(4139, mode: :half_up, to: 5)     # => 4140
-    def apply(value, mode:, to: 1) = rounder(mode, to:).call(value)
+    def apply(value, mode:, to: 1) = round(ROUNDERS.fetch(validate!(mode, to)), value, to)
 
     # Checks the configuration once and returns a lambda that rounds with it, for callers that
     # round many amounts the same way.
@@ -68,15 +69,18 @@ module PriceWaterfall
     #   to_five = Rounding.rounder(:half_up, to: 5)
     #   to_five.call(4139)  # => 4140
     def rounder(mode, to: 1)
-      validate!(mode, to)
-      round = ROUNDERS.fetch(normalize_mode(mode))
-      lambda do |value|
-        unless value.is_a?(Integer) || value.is_a?(Rational)
-          raise InvalidAmount, "amount must be Integer cents or a Rational, got #{value.class} #{value.inspect}"
-        end
-
-        round.call(Rational(value) / to) * to
-      end
+      rounder = ROUNDERS.fetch(validate!(mode, to))
+      ->(value) { round(rounder, value, to) }
     end
+
+    # @api private
+    def round(rounder, value, to)
+      unless value.is_a?(Integer) || value.is_a?(Rational)
+        raise InvalidAmount, "amount must be Integer cents or a Rational, got #{value.class} #{value.inspect}"
+      end
+
+      rounder.call(Rational(value) / to) * to
+    end
+    private_class_method :round
   end
 end

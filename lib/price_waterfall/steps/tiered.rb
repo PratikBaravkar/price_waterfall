@@ -10,7 +10,7 @@ module PriceWaterfall
     #   # qty 60 on 3500 -> 3150, trace note "-350 (10% at qty >= 50)"
     #   # qty 4          -> unchanged, trace note "skipped (qty 4 below 10)"
     class Tiered < Callable
-      # Tier minimums written as Strings, as JSON and YAML give them: "10".
+      # Tier minimums written as Strings or Symbols, as parsed JSON and YAML give them: "10", :"10".
       INTEGER = /\A\d+\z/
 
       # @return [Array<Array(Integer, Rational)>] +[min_qty, pct]+ pairs, highest minimum first
@@ -19,8 +19,8 @@ module PriceWaterfall
       # Also takes +condition:+ / +skip_if:+, see {Step#initialize}.
       #
       # @param name [Symbol, String]
-      # @param tiers [Hash{Integer, String => Integer, Rational, Float, BigDecimal, String}] minimum
-      #   quantity (an Integer, or an integer String such as "10") => percentage
+      # @param tiers [Hash{Integer, String, Symbol => Integer, Rational, Float, BigDecimal, String}]
+      #   minimum quantity (an Integer, or an integer String or Symbol such as "10") => percentage
       # @param quantity [#call, Object] callable +(item, ctx)+ or a literal number
       # @raise [ConfigurationError] if +tiers+ is empty, a minimum is not a positive integer or is
       #   repeated, a percentage is invalid, or +quantity+ is invalid
@@ -64,8 +64,9 @@ module PriceWaterfall
       end
 
       def tier_min(min)
-        min = Integer(min, 10) if min.is_a?(String) && min.match?(INTEGER)
-        return min if min.is_a?(Integer) && min.positive?
+        number = min.is_a?(String) || min.is_a?(Symbol) ? min.to_s : min
+        number = Integer(number, 10) if number.is_a?(String) && number.match?(INTEGER)
+        return number if number.is_a?(Integer) && number.positive?
 
         raise ConfigurationError, "tier minimum must be a positive Integer, got #{min.inspect}"
       end

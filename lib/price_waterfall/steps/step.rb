@@ -24,10 +24,10 @@ module PriceWaterfall
       def self.new(...) = super.freeze
 
       # @param name [Symbol, String]
-      # @param condition [#call, Object, nil] callable +(item, ctx)+ or a literal; the DSL's +if:+
-      # @param skip_if [#call, Object, nil] callable +(item, ctx)+ or a literal; the DSL's +unless:+
+      # @param condition [#call, Boolean, nil] callable +(item, ctx)+, +true+ or +false+; the DSL's +if:+
+      # @param skip_if [#call, Boolean, nil] callable +(item, ctx)+, +true+ or +false+; the DSL's +unless:+
       # @raise [ConfigurationError] if +name+ is not a non-empty Symbol or String, or a condition
-      #   callable does not take +(item, ctx)+
+      #   is not a callable taking +(item, ctx)+, +true+, +false+ or +nil+
       def initialize(name, condition: nil, skip_if: nil)
         unless (name.is_a?(Symbol) || name.is_a?(String)) && !name.empty?
           raise ConfigurationError, "step name must be a non-empty Symbol or String, got #{name.inspect}"
@@ -35,8 +35,8 @@ module PriceWaterfall
 
         @name = name.to_sym
         configure do
-          @condition = condition.nil? ? nil : Resolver.build(condition)
-          @skip_if = skip_if.nil? ? nil : Resolver.build(skip_if)
+          @condition = build_condition(condition, "condition:")
+          @skip_if = build_condition(skip_if, "skip_if:")
         end
       end
 
@@ -57,10 +57,19 @@ module PriceWaterfall
         after, note = apply(cents, item, ctx)
         [cents!(after, "result"), note]
       rescue InvalidAmount => e
-        raise InvalidAmount, "step #{name.inspect}: #{e.message}"
+        raise InvalidAmount.new("step #{name.inspect}: #{e.message}", step: name)
       end
 
       private
+
+      # Only callables and booleans are accepted, so a typo such as +condition: :premium?+ or
+      # +condition: "false"+ fails at build time instead of being truthy for everyone.
+      def build_condition(value, label)
+        return nil if value.nil?
+        return Resolver.build(value) if value.respond_to?(:call) || value == true || value == false
+
+        raise ConfigurationError, "#{label} must be a callable (item, ctx), true or false, got #{value.inspect}"
+      end
 
       def active?(item, ctx)
         return false if condition && !invoke(condition, item, ctx)
@@ -84,7 +93,7 @@ module PriceWaterfall
       def configure
         yield
       rescue ConfigurationError, InvalidAmount => e
-        raise ConfigurationError, "step #{name.inspect}: #{e.message}"
+        raise ConfigurationError.new("step #{name.inspect}: #{e.message}", step: name)
       end
 
       # Checks the price going in; {Base} ignores it and overrides this.
