@@ -8,6 +8,15 @@ RSpec.describe PriceWaterfall::Rounding do
           .to raise_error(PriceWaterfall::ConfigurationError, /unknown rounding mode :nearest/)
       end
 
+      it "raises on an unknown String mode" do
+        expect { described_class.apply(10, mode: "nearest") }
+          .to raise_error(PriceWaterfall::ConfigurationError, /unknown rounding mode "nearest"/)
+      end
+
+      it "raises on a mode that is neither Symbol nor String" do
+        expect { described_class.apply(10, mode: nil) }.to raise_error(PriceWaterfall::ConfigurationError)
+      end
+
       it "raises when to: is zero" do
         expect { described_class.apply(10, mode: :half_up, to: 0) }
           .to raise_error(PriceWaterfall::ConfigurationError, /positive Integer, got 0/)
@@ -113,12 +122,83 @@ RSpec.describe PriceWaterfall::Rounding do
       end
     end
 
+    it "accepts a String mode, as read from JSON or YAML" do
+      expect(described_class.apply(4139, mode: "half_up", to: 5)).to eq(4140)
+    end
+
     it "returns an Integer for Rational input" do
       expect(described_class.apply(Rational(4599, 10), mode: :half_up)).to be_an(Integer).and eq(460)
     end
 
     it "leaves an exact multiple unchanged" do
       expect(described_class.apply(4140, mode: :ceiling, to: 5)).to eq(4140)
+    end
+  end
+
+  describe ".validate!" do
+    it "returns the mode as a Symbol" do
+      expect(described_class.validate!("half_up", 5)).to eq(:half_up)
+    end
+  end
+
+  describe ".rounder" do
+    it "rejects a bad configuration up front" do
+      expect { described_class.rounder(:nearest) }.to raise_error(PriceWaterfall::ConfigurationError)
+    end
+
+    it "rejects a Float amount" do
+      expect { described_class.rounder(:half_up).call(1.5) }.to raise_error(PriceWaterfall::InvalidAmount, /got Float/)
+    end
+
+    it "rounds with the configuration it was built with" do
+      expect(described_class.rounder("half_up", to: 5).call(4139)).to eq(4140)
+    end
+
+    it "keeps the normalized mode and to:" do
+      expect(described_class.rounder("floor", to: 10)).to have_attributes(mode: :floor, to: 10)
+    end
+
+    it "is frozen, so it can be shared" do
+      expect(described_class.rounder(:half_up)).to be_frozen
+    end
+  end
+
+  describe PriceWaterfall::Rounding::Rounder do
+    it "validates when built directly" do
+      expect { described_class.new(mode: :half_up, to: 0) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /positive Integer, got 0/)
+    end
+
+    it "normalizes a String mode when built directly" do
+      expect(described_class.new(mode: "half_up").mode).to eq(:half_up)
+    end
+
+    it "validates changes made with #with" do
+      expect { described_class.new(mode: :floor).with(to: 0) }.to raise_error(PriceWaterfall::ConfigurationError)
+    end
+
+    it "applies changes made with #with" do
+      expect(described_class.new(mode: :floor).with(mode: "ceiling")).to have_attributes(mode: :ceiling, to: 1)
+    end
+  end
+
+  describe ".round" do
+    it "is private, since it skips validation" do
+      expect { described_class.round(1, "half_up", 1) }.to raise_error(NoMethodError, /private method/)
+    end
+  end
+
+  describe ".normalize_mode" do
+    it "returns the Symbol for a String name" do
+      expect(described_class.normalize_mode("bankers")).to eq(:bankers)
+    end
+
+    it "returns a known Symbol unchanged" do
+      expect(described_class.normalize_mode(:ceiling)).to eq(:ceiling)
+    end
+
+    it "returns nil for an unknown name" do
+      expect(described_class.normalize_mode("nearest")).to be_nil
     end
   end
 end

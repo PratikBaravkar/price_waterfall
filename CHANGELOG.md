@@ -3,7 +3,45 @@
 ### Added
 
 - Error classes: `PriceWaterfall::Error` (base), `ConfigurationError`, `InvalidAmount` and
-  `StepError` (exposes the failing `#step` and the original exception as `#cause`).
-- `PriceWaterfall::Rounding.apply` / `.validate!`: exact Rational rounding to a multiple
+  `StepError` (keeps the original exception as `#cause`). Every error raised by or inside a step
+  carries the step's name in `#step`.
+- `PriceWaterfall::Rounding.apply` / `.validate!` (returns the normalized mode): exact Rational rounding to a multiple
   of N cents with `half_up`, `bankers`, `ceiling` and `floor` modes. Rejects Float, String, nil and
   BigDecimal amounts with `InvalidAmount`.
+- `PriceWaterfall::Rounding` accepts String mode names (`"half_up"`) as well as Symbols, matching
+  the known names only; `Rounding.normalize_mode` does the lookup. `Rounding.rounder` checks a
+  configuration once and returns a frozen `Rounding::Rounder` (`mode`, `to`, `#call`); a `Rounder`
+  validates however it is built (`new`, `with`).
+- Step classes under `PriceWaterfall::Steps`: `Base`, `Override`, `Percent`, `Surcharge`, `Amount`,
+  `Tiered`, `Round` and `Custom` (callable or block). Each returns the new price and a trace note
+  (`-460 (10%)`, `skipped (qty 4 below 10)`, `half_up to 5`), supports `condition:` / `skip_if:`,
+  is frozen on creation, checks the price going in and coming out, and names itself in every error.
+  Any exception raised by user code, including the gem's own errors, is wrapped in `StepError`.
+  `Round` is named `:rounding` unless given a name (`Round.new(:pre_tax, mode: :floor)`), so a
+  pipeline can round more than once; a name that is also a mode (`Round.new(:floor)`) needs an
+  explicit `mode:`. `Base` can't be conditional. `Step`, `Callable` and `PercentageChange` are
+  abstract and can't be built. Trace notes are frozen.
+- Errors are handled at two boundaries: anything going wrong while a step is built comes out as
+  `ConfigurationError`, and while it runs as `InvalidAmount` (or `StepError` for user code), always
+  with the step's name. Arguments that don't fit a step (an unknown or missing keyword) raise
+  `ConfigurationError` naming the step. Step names must not be blank. Tier minimums are parsed like
+  quantities (`"+10"`, `10.0` work). A percentage change that rounds
+  to 0 cents is recorded as skipped.
+  `Tiered` accepts integer String and Symbol minimums (`"10"`, `:"10"`) as parsed JSON and YAML
+  give them, and quantities may be numeric Strings (`"12"`); negative quantities are rejected.
+- `condition:` / `skip_if:` accept only a callable `(item, ctx)`, `true` or `false`, so a typo such
+  as `condition: :premium?` or `"false"` fails at build time instead of applying to everyone.
+- Percentages for `Percent` and `Tiered` must be in `0..100`; `Surcharge` allows any
+  non-negative percentage.
+- Steps take a Ruby callable `(item, ctx)` or a literal value. Literals are checked and converted
+  once when the step is built, and callables must accept `(item, ctx)`, checked against their
+  required and optional parameters (`ConfigurationError`);
+  values from callables are checked when the step runs (`InvalidAmount`, with a conversion hint for
+  Float / BigDecimal / String prices).
+- `Amount` caps the price at 0 when the discount is larger than the price; `cap: false` raises
+  `InvalidAmount` instead. A capped discount on a price of 0 is skipped.
+- `PriceWaterfall::Number`: exact parsing of Integer, Rational, Float (via its decimal form),
+  BigDecimal and numeric Strings, shared by percentages and quantities.
+- `PriceWaterfall::Percentage`: percentage parsing on top of `Number`, half-up share of a price, and trace formatting (long decimals
+  are rounded to 6 places and marked with `~`).
+- `PriceWaterfall::Resolver` (with `.check_arity!`) and `PriceWaterfall::Values::Literal`.
