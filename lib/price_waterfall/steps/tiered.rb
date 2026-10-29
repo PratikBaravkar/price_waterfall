@@ -4,7 +4,8 @@ module PriceWaterfall
   module Steps
     # Percentage discount picked by quantity: the highest tier whose minimum the quantity reaches wins.
     # The step's value is the quantity, a callable +(item, ctx)+ or a literal; +nil+ skips the step.
-    # The quantity may be any finite number or a numeric String such as "12" (from JSON or params).
+    # The quantity may be any finite, non-negative number or a numeric String such as "12" (from
+    # JSON or params).
     #
     # @example
     #   Tiered.new(:volume, { 10 => 5, 50 => 10 }, quantity: ->(item, _ctx) { item[:qty] })
@@ -43,7 +44,14 @@ module PriceWaterfall
         Percentage.adjust(cents, pct, suffix: " at qty >= #{min}")
       end
 
-      def check_value(qty) = qty.nil? ? nil : Number.parse(qty, "quantity")
+      def check_value(qty)
+        return nil if qty.nil?
+
+        number = Number.parse(qty, "quantity")
+        return number unless number.negative?
+
+        raise InvalidAmount, "quantity must be 0 or more, got #{qty.inspect}"
+      end
 
       def build_tiers(tiers)
         unless tiers.is_a?(Hash) && !tiers.empty?

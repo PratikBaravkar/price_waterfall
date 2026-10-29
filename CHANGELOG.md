@@ -20,7 +20,7 @@
   pipeline can round more than once. `Base` can't be conditional. A percentage change that rounds
   to 0 cents is recorded as skipped.
   `Tiered` accepts integer String and Symbol minimums (`"10"`, `:"10"`) as parsed JSON and YAML
-  give them, and quantities may be numeric Strings (`"12"`).
+  give them, and quantities may be numeric Strings (`"12"`); negative quantities are rejected.
 - `condition:` / `skip_if:` accept only a callable `(item, ctx)`, `true` or `false`, so a typo such
   as `condition: :premium?` or `"false"` fails at build time instead of applying to everyone.
 - Percentages for `Percent` and `Tiered` must be in `0..100`; `Surcharge` allows any

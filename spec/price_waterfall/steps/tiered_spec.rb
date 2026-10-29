@@ -68,6 +68,20 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
         .to raise_error(PriceWaterfall::InvalidAmount, 'step :volume: quantity must be a number, got String "sixty"')
     end
 
+    it "rejects a negative quantity, which is bad data rather than a small order" do
+      expect { step.call(4000, { qty: -3 }, {}) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "step :volume: quantity must be 0 or more, got -3")
+    end
+
+    it "rejects a negative literal quantity at define time" do
+      expect { described_class.new(:volume, { 10 => 5 }, quantity: "-1") }
+        .to raise_error(PriceWaterfall::ConfigurationError, /quantity must be 0 or more, got "-1"/)
+    end
+
+    it "accepts a zero quantity and skips" do
+      expect(step.call(4000, { qty: 0 }, {})).to eq([4000, "skipped (qty 0 below 10)"])
+    end
+
     it "rejects a String with an invalid encoding" do
       expect { step.call(4000, { qty: "6\xFF" }, {}) }.to raise_error(PriceWaterfall::InvalidAmount, /\Astep :volume:/)
     end
