@@ -12,6 +12,16 @@ RSpec.describe PriceWaterfall::Steps::Base do
     expect { described_class.new(:base, -1) }.to raise_error(PriceWaterfall::ConfigurationError, /got Integer -1/)
   end
 
+  it "rejects condition:, as a pipeline always needs a starting price" do
+    expect { described_class.new(:base, 4599, condition: false) }
+      .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :base: base can't take condition: or skip_if:/)
+  end
+
+  it "rejects skip_if:" do
+    expect { described_class.new(:base, 4599, skip_if: true) }
+      .to raise_error(an_instance_of(PriceWaterfall::ConfigurationError).and(having_attributes(step: :base)))
+  end
+
   it "rejects nil from the callable" do
     expect { step.call(0, {}, {}) }
       .to raise_error(PriceWaterfall::InvalidAmount, /\Astep :base: base price must be .* got NilClass nil/)

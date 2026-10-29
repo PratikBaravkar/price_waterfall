@@ -153,6 +153,14 @@ RSpec.describe PriceWaterfall::Rounding do
     it "rounds with the configuration it was built with" do
       expect(described_class.rounder("half_up", to: 5).call(4139)).to eq(4140)
     end
+
+    it "keeps the normalized mode and to:" do
+      expect(described_class.rounder("floor", to: 10)).to have_attributes(mode: :floor, to: 10)
+    end
+
+    it "is frozen, so it can be shared" do
+      expect(described_class.rounder(:half_up)).to be_frozen
+    end
   end
 
   describe ".normalize_mode" do

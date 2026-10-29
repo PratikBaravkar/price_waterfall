@@ -4,6 +4,7 @@ module PriceWaterfall
   module Steps
     # Percentage discount picked by quantity: the highest tier whose minimum the quantity reaches wins.
     # The step's value is the quantity, a callable +(item, ctx)+ or a literal; +nil+ skips the step.
+    # The quantity may be any finite number or a numeric String such as "12" (from JSON or params).
     #
     # @example
     #   Tiered.new(:volume, { 10 => 5, 50 => 10 }, quantity: ->(item, _ctx) { item[:qty] })
@@ -21,7 +22,7 @@ module PriceWaterfall
       # @param name [Symbol, String]
       # @param tiers [Hash{Integer, String, Symbol => Integer, Rational, Float, BigDecimal, String}]
       #   minimum quantity (an Integer, or an integer String or Symbol such as "10") => percentage
-      # @param quantity [#call, Object] callable +(item, ctx)+ or a literal number
+      # @param quantity [#call, Object] callable +(item, ctx)+ or a literal number or numeric String
       # @raise [ConfigurationError] if +tiers+ is empty, a minimum is not a positive integer or is
       #   repeated, a percentage is invalid, or +quantity+ is invalid
       def initialize(name, tiers, quantity:, **)
@@ -36,17 +37,13 @@ module PriceWaterfall
         return [cents, "skipped (no quantity)"] if qty.nil?
 
         min, pct = tiers.find { |tier_min, _| qty >= tier_min }
-        return [cents, "skipped (qty #{qty} below #{tiers.last.first})"] if min.nil?
+        return [cents, "skipped (qty #{Percentage.format(Rational(qty))} below #{tiers.last.first})"] if min.nil?
         return [cents, "skipped (0% at qty >= #{min})"] if pct.zero?
 
         Percentage.adjust(cents, pct, suffix: " at qty >= #{min}")
       end
 
-      def check_value(qty)
-        return qty if qty.nil? || (qty.is_a?(Numeric) && qty.real? && qty.finite?)
-
-        raise InvalidAmount, "quantity must be a finite number, got #{qty.class} #{qty.inspect}"
-      end
+      def check_value(qty) = qty.nil? ? nil : Number.parse(qty, "quantity")
 
       def build_tiers(tiers)
         unless tiers.is_a?(Hash) && !tiers.empty?

@@ -41,6 +41,10 @@ RSpec.describe PriceWaterfall::Steps::Percent do
     expect(described_class.new(:promo, "12.5").call(4000, {}, {})).to eq([3500, "-500 (12.5%)"])
   end
 
+  it "skips when the discount rounds to 0 cents" do
+    expect(described_class.new(:promo, 1).call(40, {}, {})).to eq([40, "skipped (1% rounds to 0)"])
+  end
+
   it "takes the whole price at 100%" do
     expect(described_class.new(:free, 100).call(4599, {}, {})).to eq([0, "-4599 (100%)"])
   end

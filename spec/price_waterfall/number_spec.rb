@@ -1,0 +1,62 @@
+# frozen_string_literal: true
+
+require "bigdecimal"
+
+RSpec.describe PriceWaterfall::Number do
+  describe ".parse" do
+    context "with invalid input" do
+      it "rejects a non-numeric String, naming what it is" do
+        expect { described_class.parse("10%", "percentage") }
+          .to raise_error(PriceWaterfall::InvalidAmount, 'percentage must be a number, got String "10%"')
+      end
+
+      it "rejects exponent notation" do
+        expect { described_class.parse("1e1", "quantity") }.to raise_error(PriceWaterfall::InvalidAmount)
+      end
+
+      it "rejects a String with an invalid encoding" do
+        expect { described_class.parse("1\xFF", "qty") }.to raise_error(PriceWaterfall::InvalidAmount, /got String/)
+      end
+
+      it "rejects an infinite Float" do
+        expect { described_class.parse(Float::INFINITY, "q") }.to raise_error(PriceWaterfall::InvalidAmount, /Infinity/)
+      end
+
+      it "rejects NaN" do
+        expect { described_class.parse(Float::NAN, "qty") }.to raise_error(PriceWaterfall::InvalidAmount, /NaN/)
+      end
+
+      it "rejects a non-finite BigDecimal" do
+        expect { described_class.parse(BigDecimal("NaN"), "qty") }.to raise_error(PriceWaterfall::InvalidAmount)
+      end
+
+      it "rejects a Complex number" do
+        expect { described_class.parse(Complex(1, 2), "qty") }.to raise_error(PriceWaterfall::InvalidAmount, /Complex/)
+      end
+
+      it "rejects nil" do
+        expect { described_class.parse(nil, "qty") }.to raise_error(PriceWaterfall::InvalidAmount, /got NilClass/)
+      end
+    end
+
+    it "returns an Integer unchanged" do
+      expect(described_class.parse(12, "qty")).to be_an(Integer).and eq(12)
+    end
+
+    it "returns a Rational unchanged" do
+      expect(described_class.parse(Rational(1, 3), "qty")).to eq(Rational(1, 3))
+    end
+
+    it "converts a Float through its decimal form" do
+      expect(described_class.parse(0.1, "qty")).to eq(Rational(1, 10))
+    end
+
+    it "converts a BigDecimal exactly" do
+      expect(described_class.parse(BigDecimal("12.5"), "qty")).to eq(Rational(25, 2))
+    end
+
+    it "parses a numeric String with spaces" do
+      expect(described_class.parse(" .5 ", "qty")).to eq(Rational(1, 2))
+    end
+  end
+end

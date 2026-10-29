@@ -18,19 +18,33 @@ module PriceWaterfall
       #   does not take +(item, ctx)+
       def initialize(name, input, **)
         super(name, **)
-        configure do
-          resolver = Resolver.build(input)
-          resolver = Values::Literal.new(check_value(resolver.value)) if resolver.is_a?(Values::Literal)
-          @resolver = resolver
-        end
+        configure { build_resolver(Resolver.build(input)) }
       end
 
       private
 
-      def value(item, ctx)
-        return resolver.value if resolver.is_a?(Values::Literal)
+      # Decides once, at build time, how {#value} gets the value: a literal is checked now and
+      # returned as is; a callable's result is checked on every call.
+      def build_resolver(resolver)
+        if resolver.is_a?(Values::Literal)
+          @resolver = Values::Literal.new(check(resolver.value))
+          @fetch = ->(_item, _ctx) { @resolver.value }
+        else
+          @resolver = resolver
+          @fetch = ->(item, ctx) { check(invoke(resolver, item, ctx)) }
+        end
+      end
 
-        check_value(invoke(resolver, item, ctx))
+      def value(item, ctx) = @fetch.call(item, ctx)
+
+      # Runs {#check_value}, turning anything unexpected it raises (e.g. a String with an invalid
+      # encoding) into an InvalidAmount.
+      def check(value)
+        check_value(value)
+      rescue Error
+        raise
+      rescue StandardError => e
+        raise InvalidAmount, "invalid value #{value.inspect}: #{e.class}: #{e.message}"
       end
 
       # Checks and converts a value from {#resolver}; subclasses override it.

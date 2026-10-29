@@ -10,15 +10,17 @@
   BigDecimal amounts with `InvalidAmount`.
 - `PriceWaterfall::Rounding` accepts String mode names (`"half_up"`) as well as Symbols, matching
   the known names only; `Rounding.normalize_mode` does the lookup. `Rounding.rounder` checks a
-  configuration once and returns a reusable rounding lambda.
+  configuration once and returns a frozen `Rounding::Rounder` (`mode`, `to`, `#call`).
 - Step classes under `PriceWaterfall::Steps`: `Base`, `Override`, `Percent`, `Surcharge`, `Amount`,
   `Tiered`, `Round` and `Custom` (callable or block). Each returns the new price and a trace note
   (`-460 (10%)`, `skipped (qty 4 below 10)`, `half_up to 5`), supports `condition:` / `skip_if:`,
   is frozen on creation, checks the price going in and coming out, and names itself in every error.
   Any exception raised by user code, including the gem's own errors, is wrapped in `StepError`.
-  `Round` is named `:rounding` unless given `name:`, so a pipeline can round more than once.
+  `Round` is named `:rounding` unless given a name (`Round.new(:pre_tax, mode: :floor)`), so a
+  pipeline can round more than once. `Base` can't be conditional. A percentage change that rounds
+  to 0 cents is recorded as skipped.
   `Tiered` accepts integer String and Symbol minimums (`"10"`, `:"10"`) as parsed JSON and YAML
-  give them.
+  give them, and quantities may be numeric Strings (`"12"`).
 - `condition:` / `skip_if:` accept only a callable `(item, ctx)`, `true` or `false`, so a typo such
   as `condition: :premium?` or `"false"` fails at build time instead of applying to everyone.
 - Percentages for `Percent` and `Tiered` must be in `0..100`; `Surcharge` allows any
@@ -30,7 +32,8 @@
   Float / BigDecimal / String prices).
 - `Amount` caps the price at 0 when the discount is larger than the price; `cap: false` raises
   `InvalidAmount` instead. A capped discount on a price of 0 is skipped.
-- `PriceWaterfall::Percentage`: exact percentage parsing (Integer, Rational, Float via its decimal
-  form, BigDecimal, numeric String), half-up share of a price, and trace formatting (long decimals
+- `PriceWaterfall::Number`: exact parsing of Integer, Rational, Float (via its decimal form),
+  BigDecimal and numeric Strings, shared by percentages and quantities.
+- `PriceWaterfall::Percentage`: percentage parsing on top of `Number`, half-up share of a price, and trace formatting (long decimals
   are rounded to 6 places and marked with `~`).
 - `PriceWaterfall::Resolver` (with `.check_arity!`) and `PriceWaterfall::Values::Literal`.

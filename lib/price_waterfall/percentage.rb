@@ -3,9 +3,6 @@
 module PriceWaterfall
   # Percentage parsing, maths and formatting shared by the percent, surcharge and tiered steps.
   module Percentage
-    # Numeric Strings accepted as percentages: "10", "12.5", ".5", "+3".
-    NUMERIC = /\A[+-]?(?:\d+(?:\.\d+)?|\.\d+)\z/
-
     # Most decimal places {format} prints; longer decimals are rounded and marked with "~".
     MAX_DECIMALS = 6
 
@@ -14,9 +11,7 @@ module PriceWaterfall
 
     module_function
 
-    # Converts a percentage to an exact Rational.
-    #
-    # Floats go through their decimal String form, so +12.5+ becomes exactly +25/2+.
+    # Converts a percentage to an exact Rational; see {Number.parse} for the accepted forms.
     #
     # @param value [Integer, Rational, Float, BigDecimal, String, nil]
     # @param max [Integer, nil] upper bound; +nil+ for none (surcharges can exceed 100%)
@@ -29,7 +24,7 @@ module PriceWaterfall
     def parse(value, max: 100)
       return nil if value.nil?
 
-      pct = to_rational(value)
+      pct = Rational(Number.parse(value, "percentage"))
       return pct unless pct.negative? || (max && pct > max)
 
       range = max ? "between 0 and #{max}" : "0 or more"
@@ -49,12 +44,15 @@ module PriceWaterfall
     # @param pct [Rational] a percentage from {parse}
     # @param increase [Boolean] true to add the share, false to subtract it
     # @param suffix [String] appended inside the note's parentheses
-    # @return [Array(Integer, String)] new price and trace note
+    # @return [Array(Integer, String)] new price and trace note; a share that rounds to 0 cents
+    #   leaves the price unchanged with a "skipped" note
     # @example
     #   Percentage.adjust(4599, 10)                  # => [4139, "-460 (10%)"]
     #   Percentage.adjust(4599, 5, increase: true)   # => [4829, "+230 (5%)"]
     def adjust(cents, pct, increase: false, suffix: "")
       share = of(cents, pct)
+      return [cents, "skipped (#{format(pct)}%#{suffix} rounds to 0)"] if share.zero?
+
       after = increase ? cents + share : cents - share
       [after, "#{increase ? "+" : "-"}#{share} (#{format(pct)}%#{suffix})"]
     end
@@ -82,28 +80,6 @@ module PriceWaterfall
       fraction.empty? ? whole.to_s : "#{whole}.#{fraction}"
     end
 
-    # @api private
-    def to_rational(value)
-      case value
-      when Integer, Rational then Rational(value)
-      when Numeric then from_number(value)
-      when String then value.strip.match?(NUMERIC) ? Rational(value.strip) : not_a_number(value)
-      else not_a_number(value)
-      end
-    end
-
-    # Float, BigDecimal and other Numerics; Floats go through their decimal String form.
-    # @api private
-    def from_number(value)
-      return not_a_number(value) unless value.real? && value.finite?
-
-      value.is_a?(Float) ? Rational(value.to_s) : value.to_r
-    end
-
-    # @api private
-    def not_a_number(value)
-      raise InvalidAmount, "percentage must be a number, got #{value.class} #{value.inspect}"
-    end
-    private_class_method :decimal, :to_rational, :from_number, :not_a_number
+    private_class_method :decimal
   end
 end

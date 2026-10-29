@@ -11,7 +11,7 @@ RSpec.describe PriceWaterfall::Steps::Round do
   end
 
   it "rejects an invalid name" do
-    expect { described_class.new(name: "") }.to raise_error(PriceWaterfall::ConfigurationError, /step name/)
+    expect { described_class.new("") }.to raise_error(PriceWaterfall::ConfigurationError, /step name/)
   end
 
   it "is named rounding by default" do
@@ -19,7 +19,7 @@ RSpec.describe PriceWaterfall::Steps::Round do
   end
 
   it "takes a name, so a pipeline can round more than once" do
-    expect(described_class.new(name: :round_before_tax).name).to eq(:round_before_tax)
+    expect(described_class.new(:round_before_tax).name).to eq(:round_before_tax)
   end
 
   it "defaults to half_up to 1" do
@@ -28,6 +28,10 @@ RSpec.describe PriceWaterfall::Steps::Round do
 
   it "rounds to a multiple of to:" do
     expect(described_class.new(mode: :half_up, to: 5).call(4139, {}, {})).to eq([4140, "half_up to 5"])
+  end
+
+  it "exposes to:" do
+    expect(described_class.new(to: 5).to).to eq(5)
   end
 
   it "accepts a String mode and stores it as a Symbol" do

@@ -55,7 +55,7 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
     it "rejects a literal that is not a number at define time" do
       expect { described_class.new(:volume, { 10 => 5 }, quantity: "ten") }
         .to raise_error(PriceWaterfall::ConfigurationError,
-                        'step :volume: quantity must be a finite number, got String "ten"')
+                        'step :volume: quantity must be a number, got String "ten"')
     end
 
     it "rejects a callable that does not take (item, ctx)" do
@@ -63,10 +63,13 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
         .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :volume: callable must take \(item, ctx\)/)
     end
 
-    it "rejects a String at call time" do
-      expect { step.call(4000, { qty: "60" }, {}) }
-        .to raise_error(PriceWaterfall::InvalidAmount,
-                        'step :volume: quantity must be a finite number, got String "60"')
+    it "rejects a non-numeric String at call time" do
+      expect { step.call(4000, { qty: "sixty" }, {}) }
+        .to raise_error(PriceWaterfall::InvalidAmount, 'step :volume: quantity must be a number, got String "sixty"')
+    end
+
+    it "rejects a String with an invalid encoding" do
+      expect { step.call(4000, { qty: "6\xFF" }, {}) }.to raise_error(PriceWaterfall::InvalidAmount, /\Astep :volume:/)
     end
 
     it "rejects NaN" do
@@ -89,6 +92,18 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
 
   it "accepts integer Symbol minimums, as JSON parsed with symbolize_names gives them" do
     expect(described_class.new(:volume, { "10": 5, "50": 10 }, quantity: 1).tiers).to eq([[50, 10], [10, 5]])
+  end
+
+  it "accepts a numeric String quantity, as JSON and request params give it" do
+    expect(step.call(3500, { qty: "60" }, {})).to eq([3150, "-350 (10% at qty >= 50)"])
+  end
+
+  it "notes a decimal quantity readably when skipping" do
+    expect(step.call(3500, { qty: 9.5 }, {})).to eq([3500, "skipped (qty 9.5 below 10)"])
+  end
+
+  it "skips a tier whose discount rounds to 0 cents" do
+    expect(step.call(9, { qty: 10 }, {})).to eq([9, "skipped (5% at qty >= 10 rounds to 0)"])
   end
 
   it "accepts a literal nil quantity and skips" do
