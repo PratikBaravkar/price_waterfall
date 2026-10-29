@@ -32,6 +32,15 @@ RSpec.describe PriceWaterfall::Steps::Amount do
     expect(described_class.new(:loyalty, 300, cap: false).call(300, {}, {})).to eq([0, "-300 (fixed)"])
   end
 
+  it "skips a capped discount on a price that is already 0" do
+    expect(described_class.new(:loyalty, 500).call(0, {}, {})).to eq([0, "skipped (price is 0)"])
+  end
+
+  it "still raises on a price of 0 when cap: is false" do
+    expect { described_class.new(:loyalty, 500, cap: false).call(0, {}, {}) }
+      .to raise_error(PriceWaterfall::InvalidAmount, /amount 500 is more than the price 0/)
+  end
+
   it "caps by default" do
     expect(described_class.new(:loyalty, 500).cap).to be(true)
   end

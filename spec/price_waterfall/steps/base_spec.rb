@@ -19,7 +19,11 @@ RSpec.describe PriceWaterfall::Steps::Base do
 
   it "rejects a Float from the callable" do
     expect { step.call(0, { list_price_cents: 45.99 }, {}) }
-      .to raise_error(PriceWaterfall::InvalidAmount, /\(price \* 100\).round.to_i/)
+      .to raise_error(PriceWaterfall::InvalidAmount, /convert to Integer cents first \(e\.g\. 45\.99 -> 4599\)\z/)
+  end
+
+  it "ignores the price passed in, even nil" do
+    expect(described_class.new(:base, 4599).call(nil, {}, {})).to eq([4599, "base"])
   end
 
   it "sets the price from the callable" do

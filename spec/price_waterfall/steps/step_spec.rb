@@ -85,7 +85,7 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
       it "rejects a String with a conversion hint" do
         expect { step_class.new(:promo).call(10, { result: "45.99" }, {}) }
-          .to raise_error(PriceWaterfall::InvalidAmount, /\(price \* 100\).round.to_i/)
+          .to raise_error(PriceWaterfall::InvalidAmount, /convert to Integer cents first \(e\.g\. 45\.99 -> 4599\)\z/)
       end
 
       it "rejects a BigDecimal with a conversion hint" do
@@ -122,14 +122,15 @@ RSpec.describe PriceWaterfall::Steps::Step do
       end
     end
 
-    it "lets the gem's own errors through unwrapped" do
-      step = step_class.new(:promo, condition: ->(*) { raise PriceWaterfall::ConfigurationError, "bad" })
-      expect { step.call(10, {}, {}) }.to raise_error(PriceWaterfall::ConfigurationError, "bad")
+    it "wraps the gem's own errors raised from user code, naming the step" do
+      step = step_class.new(:promo, condition: ->(*) { PriceWaterfall::Rounding.apply(10, mode: :nearest) })
+      expect { step.call(10, {}, {}) }
+        .to raise_error(PriceWaterfall::StepError, /\Astep :promo failed: PriceWaterfall::ConfigurationError: unknown/)
     end
 
-    it "prefixes the step name to InvalidAmount raised by user code" do
+    it "wraps InvalidAmount raised from user code too" do
       step = step_class.new(:promo, condition: ->(*) { PriceWaterfall::Rounding.apply(1.5, mode: :half_up) })
-      expect { step.call(10, {}, {}) }.to raise_error(PriceWaterfall::InvalidAmount, /\Astep :promo: amount must be/)
+      expect { step.call(10, {}, {}) }.to raise_error(PriceWaterfall::StepError, /InvalidAmount: amount must be/)
     end
 
     context "with conditions" do

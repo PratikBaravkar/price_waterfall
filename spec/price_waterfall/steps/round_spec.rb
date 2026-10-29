@@ -10,8 +10,16 @@ RSpec.describe PriceWaterfall::Steps::Round do
     expect { described_class.new(to: 0) }.to raise_error(PriceWaterfall::ConfigurationError, /positive Integer/)
   end
 
-  it "is always named rounding" do
+  it "rejects an invalid name" do
+    expect { described_class.new(name: "") }.to raise_error(PriceWaterfall::ConfigurationError, /step name/)
+  end
+
+  it "is named rounding by default" do
     expect(described_class.new.name).to eq(:rounding)
+  end
+
+  it "takes a name, so a pipeline can round more than once" do
+    expect(described_class.new(name: :round_before_tax).name).to eq(:round_before_tax)
   end
 
   it "defaults to half_up to 1" do

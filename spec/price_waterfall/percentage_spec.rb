@@ -121,8 +121,16 @@ RSpec.describe PriceWaterfall::Percentage do
       expect(described_class.format(Rational(201, 100))).to eq("2.01")
     end
 
-    it "falls back to a fraction when the decimal does not end" do
-      expect(described_class.format(Rational(1, 3))).to eq("1/3")
+    it "rounds a decimal that does not end and marks it with ~" do
+      expect(described_class.format(Rational(1, 3))).to eq("~0.333333")
+    end
+
+    it "keeps a Float-derived percentage readable" do
+      expect(described_class.format(described_class.parse(100 / 3.0))).to eq("~33.333333")
+    end
+
+    it "drops trailing zeros after rounding" do
+      expect(described_class.format(Rational(1_000_001, 10_000_000))).to eq("~0.1")
     end
   end
 end

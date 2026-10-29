@@ -5,7 +5,8 @@ module PriceWaterfall
     # Fixed discount in cents. A +nil+ or zero amount skips the step.
     #
     # When the amount is larger than the price, the price is capped at 0 by default; with
-    # +cap: false+ the step raises {InvalidAmount} instead.
+    # +cap: false+ the step raises {InvalidAmount} instead. With capping, a price that is already
+    # 0 skips the step.
     #
     # @example
     #   Amount.new(:loyalty, ->(_item, ctx) { ctx[:loyalty_off_cents] })
@@ -36,6 +37,7 @@ module PriceWaterfall
         return [cents, "skipped (no amount)"] if off.nil? || off.zero?
         return [cents - off, "-#{off} (fixed)"] if off <= cents
         raise InvalidAmount, "amount #{off} is more than the price #{cents} (cap: false)" unless cap
+        return [cents, "skipped (price is 0)"] if cents.zero?
 
         [0, "-#{cents} (fixed #{off}, capped at price)"]
       end

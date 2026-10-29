@@ -8,18 +8,23 @@
   of N cents with `half_up`, `bankers`, `ceiling` and `floor` modes. Rejects Float, String, nil and
   BigDecimal amounts with `InvalidAmount`.
 - `PriceWaterfall::Rounding` accepts String mode names (`"half_up"`) as well as Symbols, matching
-  the known names only; `Rounding.normalize_mode` does the lookup.
+  the known names only; `Rounding.normalize_mode` does the lookup. `Rounding.rounder` checks a
+  configuration once and returns a reusable rounding lambda.
 - Step classes under `PriceWaterfall::Steps`: `Base`, `Override`, `Percent`, `Surcharge`, `Amount`,
   `Tiered`, `Round` and `Custom` (callable or block). Each returns the new price and a trace note
   (`-460 (10%)`, `skipped (qty 4 below 10)`, `half_up to 5`), supports `condition:` / `skip_if:`,
   is frozen on creation, checks the price going in and coming out, and names itself in every error.
-  Only exceptions from user code are wrapped in `StepError`.
+  Any exception raised by user code, including the gem's own errors, is wrapped in `StepError`.
+  `Round` is named `:rounding` unless given `name:`, so a pipeline can round more than once.
+  `Tiered` accepts integer String minimums (`"10"`) as JSON and YAML give them.
 - Steps take a Ruby callable `(item, ctx)` or a literal value. Literals are checked and converted
-  once when the step is built, and callables must accept `(item, ctx)` (`ConfigurationError`);
+  once when the step is built, and callables must accept `(item, ctx)`, checked against their
+  required and optional parameters (`ConfigurationError`);
   values from callables are checked when the step runs (`InvalidAmount`, with a conversion hint for
   Float / BigDecimal / String prices).
 - `Amount` caps the price at 0 when the discount is larger than the price; `cap: false` raises
-  `InvalidAmount` instead.
+  `InvalidAmount` instead. A capped discount on a price of 0 is skipped.
 - `PriceWaterfall::Percentage`: exact percentage parsing (Integer, Rational, Float via its decimal
-  form, BigDecimal, numeric String), half-up share of a price, and trace formatting.
+  form, BigDecimal, numeric String), half-up share of a price, and trace formatting (long decimals
+  are rounded to 6 places and marked with `~`).
 - `PriceWaterfall::Resolver` (with `.check_arity!`) and `PriceWaterfall::Values::Literal`.

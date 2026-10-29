@@ -19,9 +19,19 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
         .to raise_error(PriceWaterfall::ConfigurationError, /tier minimum must be a positive Integer, got 0/)
     end
 
-    it "rejects a String minimum" do
-      expect { described_class.new(:volume, { "10" => 5 }, quantity: 1) }
-        .to raise_error(PriceWaterfall::ConfigurationError, /tier minimum must be a positive Integer, got "10"/)
+    it "rejects a String minimum that is not an integer" do
+      expect { described_class.new(:volume, { "10.5" => 5 }, quantity: 1) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /tier minimum must be a positive Integer, got "10.5"/)
+    end
+
+    it "rejects a zero String minimum" do
+      expect { described_class.new(:volume, { "0" => 5 }, quantity: 1) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /got 0/)
+    end
+
+    it "rejects a minimum given as both String and Integer" do
+      expect { described_class.new(:volume, { "10" => 5, 10 => 6 }, quantity: 1) }
+        .to raise_error(PriceWaterfall::ConfigurationError, "step :volume: tier 10 is given more than once")
     end
 
     it "rejects a percentage outside 0..100" do
@@ -66,6 +76,10 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
     it "rejects a Complex number" do
       expect { step.call(4000, { qty: Complex(1, 1) }, {}) }.to raise_error(PriceWaterfall::InvalidAmount, /Complex/)
     end
+  end
+
+  it "accepts integer String minimums, as JSON and YAML give them" do
+    expect(described_class.new(:volume, { "10" => 5, "50" => 10 }, quantity: 1).tiers).to eq([[50, 10], [10, 5]])
   end
 
   it "accepts a literal nil quantity and skips" do

@@ -48,9 +48,10 @@ module PriceWaterfall
       # @return [Array(Integer, String)] price after this step and the trace note
       # @raise [InvalidAmount] if the price going in or out, or a value from user code, is not
       #   allowed; the message names the step
-      # @raise [StepError] if user code raises; the original exception is the +cause+
+      # @raise [StepError] if user code raises anything, even one of the gem's own errors; the
+      #   original exception is the +cause+
       def call(cents, item, ctx)
-        cents!(cents, "input price")
+        input!(cents)
         return [cents, SKIPPED] unless active?(item, ctx)
 
         after, note = apply(cents, item, ctx)
@@ -72,11 +73,9 @@ module PriceWaterfall
         raise NotImplementedError, "#{self.class} must implement #apply"
       end
 
-      # Calls user code, wrapping anything it raises (other than the gem's own errors) in StepError.
+      # Calls user code, wrapping anything it raises in StepError naming this step.
       def invoke(callable, *)
         callable.call(*)
-      rescue Error
-        raise
       rescue StandardError => e
         raise StepError.new("step #{name.inspect} failed: #{e.class}: #{e.message}", step: name)
       end
@@ -87,6 +86,9 @@ module PriceWaterfall
       rescue ConfigurationError, InvalidAmount => e
         raise ConfigurationError, "step #{name.inspect}: #{e.message}"
       end
+
+      # Checks the price going in; {Base} ignores it and overrides this.
+      def input!(cents) = cents!(cents, "input price")
 
       def cents!(value, label)
         return value if value.is_a?(Integer) && !value.negative?
@@ -99,7 +101,7 @@ module PriceWaterfall
         decimal = value.is_a?(Float) || value.is_a?(String) || (defined?(BigDecimal) && value.is_a?(BigDecimal))
         return "" unless decimal
 
-        "; convert to Integer cents first, e.g. (price * 100).round.to_i"
+        "; convert to Integer cents first (e.g. 45.99 -> 4599)"
       end
     end
   end

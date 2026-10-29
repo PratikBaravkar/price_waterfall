@@ -30,22 +30,41 @@ module PriceWaterfall
     # @example
     #   Resolver.check_arity!(-> { 10 }, 2, "(item, ctx)")  # raises ConfigurationError
     def check_arity!(callable, count, signature)
-      arity = arity_of(callable)
-      return if arity.nil? || (arity.negative? ? count >= -arity - 1 : count == arity)
+      types = parameters_of(callable)&.map(&:first)
+      return if types.nil? || accepts?(types, count)
 
-      raise ConfigurationError, "callable must take #{signature}, but it takes #{arity} argument(s)"
+      raise ConfigurationError, "callable must take #{signature}, but it takes #{describe(types)}"
     end
 
     # @api private
-    # @return [Integer, nil] +nil+ when the arity is unknown or any number of arguments is accepted
-    def arity_of(callable)
-      return callable.lambda? ? callable.arity : nil if callable.is_a?(Proc)
-      return callable.arity if callable.is_a?(Method)
+    # @return [Array<Array(Symbol, Symbol)>, nil] +nil+ when the parameters can't be read or any
+    #   number of arguments is accepted (a proc from a block)
+    def parameters_of(callable)
+      return callable.lambda? ? callable.parameters : nil if callable.is_a?(Proc)
+      return callable.parameters if callable.is_a?(Method)
 
-      callable.method(:call).arity
+      callable.method(:call).parameters
     rescue NameError
       nil
     end
-    private_class_method :arity_of
+
+    # @api private
+    def accepts?(types, count)
+      return false if types.include?(:keyreq) || count < types.count(:req)
+
+      types.include?(:rest) || count <= types.count(:req) + types.count(:opt)
+    end
+
+    # @api private
+    def describe(types)
+      min = types.count(:req)
+      max = min + types.count(:opt)
+      text = if types.include?(:rest) then "#{min} or more arguments"
+             elsif max > min then "#{min} to #{max} arguments"
+             else "#{min} argument#{"s" unless min == 1}"
+             end
+      types.include?(:keyreq) ? "#{text} and required keywords" : text
+    end
+    private_class_method :parameters_of, :accepts?, :describe
   end
 end

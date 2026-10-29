@@ -28,17 +28,33 @@ RSpec.describe PriceWaterfall::Resolver do
       it "rejects a lambda taking no arguments" do
         expect { described_class.build(-> { 10 }) }
           .to raise_error(PriceWaterfall::ConfigurationError,
-                          "callable must take (item, ctx), but it takes 0 argument(s)")
+                          "callable must take (item, ctx), but it takes 0 arguments")
       end
 
       it "rejects a lambda taking three arguments" do
         expect { described_class.build(->(_a, _b, _c) { 10 }) }
-          .to raise_error(PriceWaterfall::ConfigurationError, /takes 3 argument/)
+          .to raise_error(PriceWaterfall::ConfigurationError, /takes 3 arguments\z/)
       end
 
       it "rejects a lambda needing more required arguments than given" do
         expect { described_class.build(->(_a, _b, _c, *_rest) { 10 }) }
-          .to raise_error(PriceWaterfall::ConfigurationError, /takes -4 argument/)
+          .to raise_error(PriceWaterfall::ConfigurationError, /takes 3 or more arguments/)
+      end
+
+      it "rejects a lambda taking one argument" do
+        expect { described_class.build(->(_a) {}) }
+          .to raise_error(PriceWaterfall::ConfigurationError, /takes 1 argument\z/)
+      end
+
+      it "rejects a lambda with too few optional arguments, naming the range" do
+        expect { described_class.check_arity!(->(cents, _note = nil) { cents }, 3, "(cents, item, ctx)") }
+          .to raise_error(PriceWaterfall::ConfigurationError,
+                          "callable must take (cents, item, ctx), but it takes 1 to 2 arguments")
+      end
+
+      it "rejects a lambda with required keywords" do
+        expect { described_class.build(->(_item, _ctx, scale:) { scale }) }
+          .to raise_error(PriceWaterfall::ConfigurationError, /takes 2 arguments and required keywords/)
       end
 
       it "accepts a lambda with optional arguments" do
@@ -52,12 +68,14 @@ RSpec.describe PriceWaterfall::Resolver do
       end
 
       it "rejects a Method with the wrong arity" do
-        expect { described_class.build(1.method(:+)) }.to raise_error(PriceWaterfall::ConfigurationError, /takes 1/)
+        expect { described_class.build(1.method(:+)) }
+          .to raise_error(PriceWaterfall::ConfigurationError, /takes 1 argument/)
       end
 
       it "rejects an object whose call method has the wrong arity" do
         callable = Class.new { def call = 7 }.new
-        expect { described_class.build(callable) }.to raise_error(PriceWaterfall::ConfigurationError, /takes 0/)
+        expect { described_class.build(callable) }
+          .to raise_error(PriceWaterfall::ConfigurationError, /takes 0 arguments/)
       end
 
       it "accepts an object that answers call through method_missing" do

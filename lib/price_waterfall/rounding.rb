@@ -54,13 +54,29 @@ module PriceWaterfall
     # @example
     #   Rounding.apply(Rational(5, 2), mode: :bankers)  # => 2
     #   Rounding.apply(4139, mode: :half_up, to: 5)     # => 4140
-    def apply(value, mode:, to: 1)
-      validate!(mode, to)
-      unless value.is_a?(Integer) || value.is_a?(Rational)
-        raise InvalidAmount, "amount must be Integer cents or a Rational, got #{value.class} #{value.inspect}"
-      end
+    def apply(value, mode:, to: 1) = rounder(mode, to:).call(value)
 
-      ROUNDERS.fetch(normalize_mode(mode)).call(Rational(value) / to) * to
+    # Checks the configuration once and returns a lambda that rounds with it, for callers that
+    # round many amounts the same way.
+    #
+    # @param mode [Symbol, String] one of {MODES}
+    # @param to [Integer] round to a multiple of this many cents
+    # @return [Proc] lambda taking an Integer or Rational amount and returning Integer cents; it
+    #   raises {InvalidAmount} for any other amount
+    # @raise [ConfigurationError] if +mode+ or +to+ is invalid
+    # @example
+    #   to_five = Rounding.rounder(:half_up, to: 5)
+    #   to_five.call(4139)  # => 4140
+    def rounder(mode, to: 1)
+      validate!(mode, to)
+      round = ROUNDERS.fetch(normalize_mode(mode))
+      lambda do |value|
+        unless value.is_a?(Integer) || value.is_a?(Rational)
+          raise InvalidAmount, "amount must be Integer cents or a Rational, got #{value.class} #{value.inspect}"
+        end
+
+        round.call(Rational(value) / to) * to
+      end
     end
   end
 end

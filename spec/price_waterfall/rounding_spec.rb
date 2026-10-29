@@ -135,6 +135,20 @@ RSpec.describe PriceWaterfall::Rounding do
     end
   end
 
+  describe ".rounder" do
+    it "rejects a bad configuration up front" do
+      expect { described_class.rounder(:nearest) }.to raise_error(PriceWaterfall::ConfigurationError)
+    end
+
+    it "rejects a Float amount" do
+      expect { described_class.rounder(:half_up).call(1.5) }.to raise_error(PriceWaterfall::InvalidAmount, /got Float/)
+    end
+
+    it "rounds with the configuration it was built with" do
+      expect(described_class.rounder("half_up", to: 5).call(4139)).to eq(4140)
+    end
+  end
+
   describe ".normalize_mode" do
     it "returns the Symbol for a String name" do
       expect(described_class.normalize_mode("bankers")).to eq(:bankers)

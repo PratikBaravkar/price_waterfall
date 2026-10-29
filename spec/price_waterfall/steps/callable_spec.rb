@@ -33,7 +33,7 @@ RSpec.describe PriceWaterfall::Steps::Callable do
   it "rejects a callable that does not take (item, ctx)" do
     expect { step_class.new(:extra, -> { 5 }) }
       .to raise_error(PriceWaterfall::ConfigurationError,
-                      "step :extra: callable must take (item, ctx), but it takes 0 argument(s)")
+                      "step :extra: callable must take (item, ctx), but it takes 0 arguments")
   end
 
   it "passes condition options on to Step" do

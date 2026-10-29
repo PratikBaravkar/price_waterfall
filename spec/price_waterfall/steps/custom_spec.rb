@@ -13,7 +13,7 @@ RSpec.describe PriceWaterfall::Steps::Custom do
   it "rejects a lambda that does not take (cents, item, ctx)" do
     expect { described_class.new(:c, ->(cents, _item) { [cents, ""] }) }
       .to raise_error(PriceWaterfall::ConfigurationError,
-                      "step :c: callable must take (cents, item, ctx), but it takes 2 argument(s)")
+                      "step :c: callable must take (cents, item, ctx), but it takes 2 arguments")
   end
 
   it "rejects a missing callable and block" do

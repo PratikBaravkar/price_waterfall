@@ -6,8 +6,11 @@ module PriceWaterfall
     # Numeric Strings accepted as percentages: "10", "12.5", ".5", "+3".
     NUMERIC = /\A[+-]?(?:\d+(?:\.\d+)?|\.\d+)\z/
 
-    # Most decimal places {format} prints before falling back to a fraction.
+    # Most decimal places {format} prints; longer decimals are rounded and marked with "~".
     MAX_DECIMALS = 6
+
+    # Rounds a share of a price half up to whole cents.
+    HALF_UP = Rounding.rounder(:half_up)
 
     module_function
 
@@ -35,7 +38,7 @@ module PriceWaterfall
     # @return [Integer] +pct+ percent of +cents+, rounded half up to whole cents
     # @example
     #   Percentage.of(4599, 10)  # => 460
-    def of(cents, pct) = Rounding.apply(Rational(cents) * pct / 100, mode: :half_up)
+    def of(cents, pct) = HALF_UP.call(Rational(cents) * pct / 100)
 
     # Takes +pct+ percent off +cents+, or adds it, and builds the trace note.
     #
@@ -56,16 +59,24 @@ module PriceWaterfall
     # Formats a percentage for trace notes without the % sign.
     #
     # @param pct [Rational]
-    # @return [String] "10", "12.5", or a fraction such as "1/3" when the decimal form doesn't end
+    # @return [String] "10", "12.5", or for longer decimals the value rounded half up to
+    #   {MAX_DECIMALS} places and marked with "~", such as "~33.333333"
     # @example
     #   Percentage.format(Rational(25, 2))  # => "12.5"
+    #   Percentage.format(Rational(1, 3))   # => "~0.333333"
     def format(pct)
       scale = (0..MAX_DECIMALS).find { |n| (pct * (10**n)).denominator == 1 }
-      return pct.to_s if scale.nil?
-      return pct.to_i.to_s if scale.zero?
+      return "~#{decimal(Rounding.apply(pct * (10**MAX_DECIMALS), mode: :half_up), MAX_DECIMALS)}" if scale.nil?
 
-      whole, fraction = (pct * (10**scale)).to_i.divmod(10**scale)
-      "#{whole}.#{fraction.to_s.rjust(scale, "0")}"
+      decimal((pct * (10**scale)).to_i, scale)
+    end
+
+    # @api private
+    # @return [String] +units+ / 10**+scale+ written out, with trailing zeros dropped
+    def decimal(units, scale)
+      whole, fraction = units.divmod(10**scale)
+      fraction = fraction.to_s.rjust(scale, "0").sub(/0+\z/, "")
+      fraction.empty? ? whole.to_s : "#{whole}.#{fraction}"
     end
 
     # @api private
@@ -90,6 +101,6 @@ module PriceWaterfall
     def not_a_number(value)
       raise InvalidAmount, "percentage must be a number, got #{value.class} #{value.inspect}"
     end
-    private_class_method :to_rational, :from_number, :not_a_number
+    private_class_method :decimal, :to_rational, :from_number, :not_a_number
   end
 end

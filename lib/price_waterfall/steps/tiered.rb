@@ -3,40 +3,38 @@
 module PriceWaterfall
   module Steps
     # Percentage discount picked by quantity: the highest tier whose minimum the quantity reaches wins.
+    # The step's value is the quantity, a callable +(item, ctx)+ or a literal; +nil+ skips the step.
     #
     # @example
     #   Tiered.new(:volume, { 10 => 5, 50 => 10 }, quantity: ->(item, _ctx) { item[:qty] })
     #   # qty 60 on 3500 -> 3150, trace note "-350 (10% at qty >= 50)"
     #   # qty 4          -> unchanged, trace note "skipped (qty 4 below 10)"
-    class Tiered < Step
+    class Tiered < Callable
+      # Tier minimums written as Strings, as JSON and YAML give them: "10".
+      INTEGER = /\A\d+\z/
+
       # @return [Array<Array(Integer, Rational)>] +[min_qty, pct]+ pairs, highest minimum first
       attr_reader :tiers
-      # @return [#call] resolver for the quantity
-      attr_reader :quantity
 
       # Also takes +condition:+ / +skip_if:+, see {Step#initialize}.
       #
       # @param name [Symbol, String]
-      # @param tiers [Hash{Integer => Integer, Rational, Float, BigDecimal, String}] minimum quantity => percentage
+      # @param tiers [Hash{Integer, String => Integer, Rational, Float, BigDecimal, String}] minimum
+      #   quantity (an Integer, or an integer String such as "10") => percentage
       # @param quantity [#call, Object] callable +(item, ctx)+ or a literal number
-      # @raise [ConfigurationError] if +tiers+ is empty, a key is not a positive Integer, a
-      #   percentage is invalid, or +quantity+ is a literal that is not a finite number
+      # @raise [ConfigurationError] if +tiers+ is empty, a minimum is not a positive integer or is
+      #   repeated, a percentage is invalid, or +quantity+ is invalid
       def initialize(name, tiers, quantity:, **)
-        super(name, **)
-        configure do
-          @tiers = build_tiers(tiers)
-          @quantity = Resolver.build(quantity)
-          quantity!(@quantity.value) if @quantity.is_a?(Values::Literal) && !@quantity.value.nil?
-        end
+        super(name, quantity, **)
+        configure { @tiers = build_tiers(tiers) }
       end
 
       private
 
       def apply(cents, item, ctx)
-        qty = invoke(quantity, item, ctx)
+        qty = value(item, ctx)
         return [cents, "skipped (no quantity)"] if qty.nil?
 
-        quantity!(qty)
         min, pct = tiers.find { |tier_min, _| qty >= tier_min }
         return [cents, "skipped (qty #{qty} below #{tiers.last.first})"] if min.nil?
         return [cents, "skipped (0% at qty >= #{min})"] if pct.zero?
@@ -44,8 +42,8 @@ module PriceWaterfall
         Percentage.adjust(cents, pct, suffix: " at qty >= #{min}")
       end
 
-      def quantity!(qty)
-        return qty if qty.is_a?(Numeric) && qty.real? && qty.finite?
+      def check_value(qty)
+        return qty if qty.nil? || (qty.is_a?(Numeric) && qty.real? && qty.finite?)
 
         raise InvalidAmount, "quantity must be a finite number, got #{qty.class} #{qty.inspect}"
       end
@@ -55,10 +53,18 @@ module PriceWaterfall
           raise ConfigurationError, "tiers must be a non-empty Hash, got #{tiers.inspect}"
         end
 
-        tiers.map { |min, pct| [tier_min(min), tier_pct(min, pct)].freeze }.sort_by { |min, _| -min }.freeze
+        built = tiers.map { |min, pct| [tier_min(min), tier_pct(min, pct)].freeze }
+        check_repeats(built.map(&:first))
+        built.sort_by { |min, _| -min }.freeze
+      end
+
+      def check_repeats(minimums)
+        repeated, = minimums.tally.find { |_, count| count > 1 }
+        raise ConfigurationError, "tier #{repeated} is given more than once" if repeated
       end
 
       def tier_min(min)
+        min = Integer(min, 10) if min.is_a?(String) && min.match?(INTEGER)
         return min if min.is_a?(Integer) && min.positive?
 
         raise ConfigurationError, "tier minimum must be a positive Integer, got #{min.inspect}"
