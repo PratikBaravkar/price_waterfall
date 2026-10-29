@@ -110,6 +110,10 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
     end
   end
 
+  it "accepts a whole Float minimum such as 10.0" do
+    expect(described_class.new(:volume, { 10.0 => 5 }, quantity: 1).tiers).to eq([[10, 5]])
+  end
+
   it "accepts integer String minimums, as JSON and YAML give them" do
     expect(described_class.new(:volume, { "10" => 5, "50" => 10 }, quantity: 1).tiers).to eq([[50, 10], [10, 5]])
   end

@@ -10,6 +10,11 @@ RSpec.describe PriceWaterfall::Steps::Custom do
       .to raise_error(PriceWaterfall::ConfigurationError, "step :c: takes a callable or a block, not both")
   end
 
+  it "rejects false together with a block instead of ignoring it" do
+    expect { described_class.new(:c, false) { |cents, _item, _ctx| [cents, ""] } }
+      .to raise_error(PriceWaterfall::ConfigurationError, /not both/)
+  end
+
   it "rejects a lambda that does not take (cents, item, ctx)" do
     expect { described_class.new(:c, ->(cents, _item) { [cents, ""] }) }
       .to raise_error(PriceWaterfall::ConfigurationError,

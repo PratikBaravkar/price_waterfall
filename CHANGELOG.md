@@ -23,7 +23,9 @@
   abstract and can't be built. Trace notes are frozen.
 - Errors are handled at two boundaries: anything going wrong while a step is built comes out as
   `ConfigurationError`, and while it runs as `InvalidAmount` (or `StepError` for user code), always
-  with the step's name. Tier minimums are parsed like quantities (`"+10"` works). A percentage change that rounds
+  with the step's name. Arguments that don't fit a step (an unknown or missing keyword) raise
+  `ConfigurationError` naming the step. Step names must not be blank. Tier minimums are parsed like
+  quantities (`"+10"`, `10.0` work). A percentage change that rounds
   to 0 cents is recorded as skipped.
   `Tiered` accepts integer String and Symbol minimums (`"10"`, `:"10"`) as parsed JSON and YAML
   give them, and quantities may be numeric Strings (`"12"`); negative quantities are rejected.

@@ -18,7 +18,7 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
     it "rejects a name with an invalid encoding" do
       expect { step_class.new("bad\xFF") }
-        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name is invalid: EncodingError/)
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name is invalid/)
     end
 
     it "reports an unexpected error while building as ConfigurationError naming the step" do
@@ -28,7 +28,7 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
     it "rejects a nil name" do
       expect { step_class.new(nil) }
-        .to raise_error(PriceWaterfall::ConfigurationError, "step name must be a non-empty Symbol or String, got nil")
+        .to raise_error(PriceWaterfall::ConfigurationError, "step name must be a non-blank Symbol or String, got nil")
     end
 
     it "rejects an empty name" do
@@ -68,6 +68,37 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
       it "names the step on the error" do
         expect { step_class.new(:promo, condition: 0) }.to raise_error(having_attributes(step: :promo))
+      end
+    end
+
+    it "rejects a whitespace-only name" do
+      expect { step_class.new(" ") }.to raise_error(PriceWaterfall::ConfigurationError, /non-blank .* got " "/)
+    end
+
+    it "rejects an internal literal passed as a condition, so it can't skip the boolean check" do
+      expect { step_class.new(:promo, condition: PriceWaterfall::Values::Literal.new("false")) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /condition: must be a callable/)
+    end
+
+    context "with arguments that don't fit the signature" do
+      it "names the step for an unknown keyword" do
+        expect { PriceWaterfall::Steps::Amount.new(:loyalty, 5, cpa: true) }
+          .to raise_error(PriceWaterfall::ConfigurationError, "step :loyalty: unknown keyword: :cpa")
+      end
+
+      it "names the step for a missing keyword" do
+        expect { PriceWaterfall::Steps::Tiered.new(:volume, { 10 => 5 }) }
+          .to raise_error(an_instance_of(PriceWaterfall::ConfigurationError).and(having_attributes(step: :volume)))
+      end
+
+      it "names the class when there is no name argument" do
+        expect { PriceWaterfall::Steps::Round.new(nope: 1) }
+          .to raise_error(PriceWaterfall::ConfigurationError, /\APriceWaterfall::Steps::Round: unknown keyword: :nope/)
+      end
+
+      it "names the class when the name itself can't be read" do
+        expect { PriceWaterfall::Steps::Amount.new("bad\xFF", 5, cpa: true) }
+          .to raise_error(PriceWaterfall::ConfigurationError, /\APriceWaterfall::Steps::Amount: unknown keyword/)
       end
     end
 

@@ -70,8 +70,8 @@ module PriceWaterfall
     def rounder(mode, to: 1) = Rounder.new(mode:, to:)
 
     # Rounds with an already validated configuration; use {apply} or a {Rounder} instead.
+    # Private, since it skips validation.
     #
-    # @api private
     # @param value [Integer, Rational]
     # @param mode [Symbol] an entry of {MODES}
     # @param to [Integer] a positive Integer
@@ -110,7 +110,9 @@ module PriceWaterfall
       # @param value [Integer, Rational] amount in cents
       # @return [Integer] +value+ rounded to a multiple of {#to} using {#mode}
       # @raise [InvalidAmount] if +value+ is not an Integer or Rational
-      def call(value) = Rounding.round(value, mode, to)
+      # +Rounding.round+ is private because it skips validation; a Rounder is already validated.
+      def call(value) = Rounding.send(:round, value, mode, to)
     end
+    private_class_method :round
   end
 end

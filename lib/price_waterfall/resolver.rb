@@ -44,9 +44,11 @@ module PriceWaterfall
       return callable.parameters if callable.is_a?(Method)
 
       Object.instance_method(:method).bind_call(callable, :call).parameters
-    rescue NoMethodError
-      raise
-    rescue NameError, TypeError
+    rescue NameError, TypeError => e
+      # No readable #call method (e.g. it is answered by method_missing): skip the check. A
+      # NoMethodError, though, is a bug in the callable itself and must not be hidden.
+      raise if e.is_a?(NoMethodError)
+
       nil
     end
 

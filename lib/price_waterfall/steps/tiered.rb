@@ -18,8 +18,9 @@ module PriceWaterfall
       # Also takes +condition:+ / +skip_if:+, see {Step#initialize}.
       #
       # @param name [Symbol, String]
-      # @param tiers [Hash{Integer, String, Symbol => Integer, Rational, Float, BigDecimal, String}]
-      #   minimum quantity (an Integer, or an integer String or Symbol such as "10") => percentage
+      # @param tiers [Hash{Integer, String, Symbol, Numeric => Integer, Rational, Float, BigDecimal, String}]
+      #   minimum quantity => percentage; a minimum is any positive whole number, written as
+      #   +10+, +10.0+, +"10"+, +"+10"+ or +:"10"+
       # @param quantity [#call, Object] callable +(item, ctx)+ or a literal number or numeric String
       # @raise [ConfigurationError] if +tiers+ is empty, a minimum is not a positive integer or is
       #   repeated, a percentage is invalid, or +quantity+ is invalid
@@ -68,12 +69,17 @@ module PriceWaterfall
       # Parsed like quantities (Symbols as their String form, as parsed JSON gives them), then
       # required to be a positive whole number.
       def tier_min(min)
-        number = Number.parse(min.is_a?(Symbol) ? min.to_s : min, "tier minimum")
-        return number.to_i if number.positive? && number == number.to_i
+        number = parse_tier_min(min)
+        return number.to_i if number&.positive? && number == number.to_i
 
         raise ConfigurationError, "tier minimum must be a positive Integer, got #{min.inspect}"
+      end
+
+      # @return [Integer, Rational, nil] +nil+ when +min+ is not a number at all
+      def parse_tier_min(min)
+        Number.parse(min.is_a?(Symbol) ? min.to_s : min, "tier minimum")
       rescue InvalidAmount
-        raise ConfigurationError, "tier minimum must be a positive Integer, got #{min.inspect}"
+        nil
       end
 
       def tier_pct(min, pct)

@@ -26,17 +26,32 @@ module PriceWaterfall
       class << self
         # Builds the step and freezes it.
         # @return [Step]
-        # @raise [ConfigurationError] if the class is abstract
-        def new(...)
+        # @raise [ConfigurationError] if the class is abstract, or the arguments don't fit it (an
+        #   unknown or missing keyword, too many arguments)
+        def new(*args, **options, &)
           raise ConfigurationError, "#{self} is abstract; build one of its subclasses" if abstract?
 
-          super.freeze
+          begin
+            super.freeze
+          rescue ArgumentError => e
+            raise signature_error(e, args.first)
+          end
         end
 
         # @return [Boolean] whether this class only exists to be subclassed
         def abstract? = @abstract == true
 
         private
+
+        # Anything raised inside +initialize+ is already a ConfigurationError, so an ArgumentError
+        # here means the arguments didn't fit the signature.
+        def signature_error(error, name)
+          named = name.is_a?(Symbol) || name.is_a?(String)
+          label = named ? "step #{name.to_sym.inspect}" : to_s
+          ConfigurationError.new("#{label}: #{error.message}", step: named ? name.to_sym : nil)
+        rescue StandardError
+          ConfigurationError.new("#{self}: #{error.message}")
+        end
 
         # Marks the class as abstract. Not inherited, so subclasses can be built.
         def abstract! = (@abstract = true)
@@ -82,9 +97,9 @@ module PriceWaterfall
       private
 
       def build_name(name)
-        return name.to_sym if (name.is_a?(Symbol) || name.is_a?(String)) && !name.empty?
+        return name.to_sym if (name.is_a?(Symbol) || name.is_a?(String)) && !name.to_s.strip.empty?
 
-        raise ConfigurationError, "step name must be a non-empty Symbol or String, got #{name.inspect}"
+        raise ConfigurationError, "step name must be a non-blank Symbol or String, got #{name.inspect}"
       rescue ConfigurationError
         raise
       rescue StandardError => e
@@ -95,7 +110,8 @@ module PriceWaterfall
       # +condition: "false"+ fails at build time instead of being truthy for everyone.
       def build_condition(value, label)
         return nil if value.nil?
-        return Resolver.build(value) if value.respond_to?(:call) || value == true || value == false
+        return Values::Literal.new(value) if [true, false].include?(value)
+        return Resolver.build(value) if value.respond_to?(:call) && !value.is_a?(Values::Literal)
 
         raise ConfigurationError, "#{label} must be a callable (item, ctx), true or false, got #{value.inspect}"
       end

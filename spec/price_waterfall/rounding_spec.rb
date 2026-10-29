@@ -183,8 +183,8 @@ RSpec.describe PriceWaterfall::Rounding do
   end
 
   describe ".round" do
-    it "rounds with an already checked configuration" do
-      expect(described_class.round(4139, :half_up, 5)).to eq(4140)
+    it "is private, since it skips validation" do
+      expect { described_class.round(1, "half_up", 1) }.to raise_error(NoMethodError, /private method/)
     end
   end
 

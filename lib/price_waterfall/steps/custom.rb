@@ -25,7 +25,7 @@ module PriceWaterfall
       def initialize(name, callable = nil, **, &block)
         super(name, **)
         configure do
-          raise ConfigurationError, "takes a callable or a block, not both" if callable && block
+          raise ConfigurationError, "takes a callable or a block, not both" unless callable.nil? || block.nil?
 
           callable ||= block
           unless callable.respond_to?(:call)

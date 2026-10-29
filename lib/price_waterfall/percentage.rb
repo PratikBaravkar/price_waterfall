@@ -66,20 +66,10 @@ module PriceWaterfall
     #   Percentage.format(Rational(25, 2))  # => "12.5"
     #   Percentage.format(Rational(1, 3))   # => "~0.333333"
     def format(pct)
-      scale = Number.decimal_places(pct, MAX_DECIMALS)
-      return "~#{decimal(HALF_UP.call(pct * (10**MAX_DECIMALS)), MAX_DECIMALS)}" if scale.nil?
+      return Number.format(pct) if Number.decimal_places(pct, MAX_DECIMALS)
 
-      decimal((pct * (10**scale)).to_i, scale)
+      scale = 10**MAX_DECIMALS
+      "~#{Number.format(Rational(HALF_UP.call(pct * scale), scale))}"
     end
-
-    # @api private
-    # @return [String] +units+ / 10**+scale+ written out, with trailing zeros dropped
-    def decimal(units, scale)
-      whole, fraction = units.divmod(10**scale)
-      fraction = fraction.to_s.rjust(scale, "0").sub(/0+\z/, "")
-      fraction.empty? ? whole.to_s : "#{whole}.#{fraction}"
-    end
-
-    private_class_method :decimal
   end
 end
