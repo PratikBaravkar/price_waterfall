@@ -45,3 +45,17 @@
 - `PriceWaterfall::Percentage`: percentage parsing on top of `Number`, half-up share of a price, and trace formatting (long decimals
   are rounded to 6 places and marked with `~`).
 - `PriceWaterfall::Resolver` (with `.check_arity!`) and `PriceWaterfall::Values::Literal`.
+- Values described in data, with String or Symbol keys: `{ item: "qty" }`,
+  `{ ctx: "customer.group" }`, `{ ctx: "price_list", key: { item: "sku" } }` (`Values::Path`, reads
+  Hashes only) and `{ source: "name" }` for a callable registered in `sources:` (`Values::Source`).
+  Accepted anywhere a step takes a value; unknown keys are rejected.
+- Conditions described in data for `condition:` / `skip_if:` (`Conditions::Compiler`): `eq`,
+  `not_eq`, `in`, `not_in`, `gt`, `gte`, `lt`, `lte`, `between`, `present`, `blank`, `all`, `any`,
+  `not`, and operators registered in `operators:` (`op:` / `arg:`). Values are compared without type
+  conversion; impossible comparisons are false. Errors name where they are
+  (`condition.all[0]: unknown key "equals"`).
+- Time windows: `starts_at:` / `ends_at:` on every step except `Base` (`TimeWindow`), ISO-8601 with
+  a zone or `Time`. "Now" is `ctx[:now]`, otherwise `clock:` (default `Time.now`). Skip notes
+  `skipped (not active: starts ...)` / `skipped (expired ...)`.
+- README sections for steps, value sources, conditions in data and time windows; every README
+  example is run by the spec suite.

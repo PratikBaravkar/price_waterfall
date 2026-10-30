@@ -1,0 +1,45 @@
+# frozen_string_literal: true
+
+RSpec.describe PriceWaterfall::Conditions::Comparison do
+  def check(operator, value, operand)
+    described_class.new(PriceWaterfall::Values::Literal.new(value), operator, PriceWaterfall::Values::Literal.new(operand))
+                   .call({}, {})
+  end
+
+  {
+    [:eq, "wholesale", "wholesale"] => true, [:eq, "10", 10] => false, [:eq, 10, 10.0] => true,
+    [:not_eq, "staff", "retail"] => true, [:not_eq, "staff", "staff"] => false,
+    [:in, "shoes", %w[apparel shoes]] => true, [:in, "hats", %w[apparel shoes]] => false,
+    [:in, "shoes", "shoes"] => false,
+    [:not_in, "hats", %w[apparel shoes]] => true, [:not_in, "shoes", %w[apparel shoes]] => false,
+    [:not_in, "shoes", "hats"] => false,
+    [:gt, 11, 10] => true, [:gt, 10, 10] => false, [:gte, 10, 10] => true, [:gte, 9, 10] => false,
+    [:lt, 9, 10] => true, [:lt, 10, 10] => false, [:lte, 10, 10] => true, [:lte, 11, 10] => false,
+    [:gt, nil, 10] => false, [:gte, 10, nil] => false, [:lt, "a", 5] => false, [:lte, Rational(1, 2), 0.5] => true,
+    [:between, 10_000, [10_000, 50_000]] => true, [:between, 50_000, [10_000, 50_000]] => true,
+    [:between, 9_999, [10_000, 50_000]] => false, [:between, 50_001, [10_000, 50_000]] => false,
+    [:between, nil, [1, 2]] => false, [:between, 5, [1, nil]] => false, [:lte, nil, 1] => false,
+    [:present, "SAVE10", true] => true, [:present, "  ", true] => false, [:present, nil, true] => false,
+    [:present, [], true] => false, [:present, false, true] => false, [:present, 0, true] => true,
+    [:blank, nil, true] => true, [:blank, "", true] => true, [:blank, {}, true] => true, [:blank, "x", true] => false
+  }.each do |(operator, value, operand), expected|
+    it "is #{expected} for #{value.inspect} #{operator} #{operand.inspect}" do
+      expect(check(operator, value, operand)).to be(expected)
+    end
+  end
+
+  it "resolves the value and operand with the item and context" do
+    comparison = described_class.new(PriceWaterfall::Resolver.build({ item: "qty" }), :gte,
+                                     PriceWaterfall::Resolver.build({ ctx: "min_qty" }))
+    expect(comparison.call({ qty: 12 }, { min_qty: 10 })).to be(true)
+  end
+
+  it "lists every operator" do
+    expect(described_class::OPERATORS).to eq(%i[eq not_eq in not_in gt gte lt lte between present blank])
+  end
+
+  it "is frozen" do
+    expect(described_class.new(PriceWaterfall::Values::Literal.new(1), :eq, PriceWaterfall::Values::Literal.new(1)))
+      .to be_frozen
+  end
+end

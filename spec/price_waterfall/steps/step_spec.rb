@@ -49,7 +49,8 @@ RSpec.describe PriceWaterfall::Steps::Step do
       it "rejects a Symbol, so a typo can't discount everyone" do
         expect { step_class.new(:promo, condition: :premium?) }
           .to raise_error(PriceWaterfall::ConfigurationError,
-                          "step :promo: condition: must be a callable (item, ctx), true or false, got :premium?")
+                          "step :promo: condition: must be a callable (item, ctx), a condition Hash, true or false, " \
+                          "got :premium?")
       end
 
       it "rejects the String \"false\"" do

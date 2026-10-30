@@ -3,9 +3,9 @@
 module PriceWaterfall
   # Step classes. Each takes the running price in cents and returns the new price and a trace note.
   module Steps
-    # Abstract base for all steps: holds the name and the +condition:+ / +skip_if:+ resolvers (what
-    # the DSL calls +if:+ / +unless:+), skips the step when they say so, checks the price going in
-    # and coming out, and names the step in every error.
+    # Abstract base for all steps: holds the name, the +condition:+ / +skip_if:+ conditions (what
+    # the DSL calls +if:+ / +unless:+) and the optional time window, skips the step when they say
+    # so, checks the price going in and coming out, and names the step in every error.
     #
     # Errors are handled at two boundaries, building and running. Whatever goes wrong there comes
     # out as a {PriceWaterfall::Error} carrying the step's name: {ConfigurationError} while
@@ -22,6 +22,8 @@ module PriceWaterfall
       attr_reader :condition
       # @return [#call, nil] the step is skipped when this returns a truthy value
       attr_reader :skip_if
+      # @return [TimeWindow, nil] when the step is active; +nil+ when it always is
+      attr_reader :window
 
       class << self
         # Builds the step and freezes it.
@@ -60,15 +62,28 @@ module PriceWaterfall
       abstract!
 
       # @param name [Symbol, String]
-      # @param condition [#call, Boolean, nil] callable +(item, ctx)+, +true+ or +false+; the DSL's +if:+
-      # @param skip_if [#call, Boolean, nil] callable +(item, ctx)+, +true+ or +false+; the DSL's +unless:+
-      # @raise [ConfigurationError] if +name+ is not a non-empty Symbol or String, or a condition
-      #   is not a callable taking +(item, ctx)+, +true+, +false+ or +nil+
-      def initialize(name, condition: nil, skip_if: nil)
+      # @param condition [#call, Hash, Boolean, nil] callable +(item, ctx)+, a condition described
+      #   in data (see {Conditions::Compiler}), +true+ or +false+; the DSL's +if:+
+      # @param skip_if [#call, Hash, Boolean, nil] the same forms as +condition:+; the DSL's +unless:+
+      # @param starts_at [Time, String, nil] the step is skipped before this; see {TimeWindow}
+      # @param ends_at [Time, String, nil] the step is skipped from this on; see {TimeWindow}
+      # @param clock [#call, nil] callable with no arguments returning the current Time, used when
+      #   the context has no +:now+; defaults to +Time.now+
+      # @param sources [Hash{Symbol, String => #call}] value sources that data may name with
+      #   +{ source: "name" }+, each a callable +(item, ctx)+
+      # @param operators [Hash{Symbol, String => #call}] operators that data conditions may name
+      #   with +op: "name"+, each a callable +(value, arg)+
+      # @raise [ConfigurationError] if +name+ is blank, a condition or time is invalid, or
+      #   +sources:+ / +operators:+ is not a Hash
+      def initialize(name, condition: nil, skip_if: nil, starts_at: nil, ends_at: nil, clock: nil,
+                     sources: {}, operators: {})
         @name = build_name(name)
         configure do
-          @condition = build_condition(condition, "condition:")
-          @skip_if = build_condition(skip_if, "skip_if:")
+          @sources = registered(sources, "sources")
+          operators = registered(operators, "operators")
+          @condition = build_condition(condition, "condition", operators)
+          @skip_if = build_condition(skip_if, "skip_if", operators)
+          @window = starts_at || ends_at ? TimeWindow.new(starts_at:, ends_at:, clock:) : nil
         end
       end
 
@@ -84,7 +99,8 @@ module PriceWaterfall
       #   original exception is the +cause+
       def call(cents, item, ctx)
         input!(cents)
-        return [cents, SKIPPED] unless active?(item, ctx)
+        note = skip_note(item, ctx)
+        return [cents, note] if note
 
         after, note = apply(cents, item, ctx)
         [cents!(after, "result"), note.frozen? ? note : note.dup.freeze]
@@ -106,14 +122,35 @@ module PriceWaterfall
         raise ConfigurationError, "step name is invalid: #{e.class}: #{e.message}"
       end
 
-      # Only callables and booleans are accepted, so a typo such as +condition: :premium?+ or
-      # +condition: "false"+ fails at build time instead of being truthy for everyone.
-      def build_condition(value, label)
+      # @return [Hash] the registered sources, used while subclasses build their inputs
+      attr_reader :sources
+
+      def registered(hash, label)
+        return hash.dup.freeze if hash.is_a?(Hash)
+
+        raise ConfigurationError, "#{label}: must be a Hash of name => callable, got #{hash.inspect}"
+      end
+
+      # Only callables, data conditions and booleans are accepted, so a typo such as
+      # +condition: :premium?+ or +condition: "false"+ fails at build time instead of being truthy
+      # for everyone.
+      def build_condition(value, label, operators)
         return nil if value.nil?
         return Values::Literal.new(value) if [true, false].include?(value)
+        return Conditions::Compiler.compile(value, at: label, sources:, operators:) if value.is_a?(Hash)
         return Resolver.build(value) if value.respond_to?(:call) && !value.is_a?(Values::Literal)
 
-        raise ConfigurationError, "#{label} must be a callable (item, ctx), true or false, got #{value.inspect}"
+        raise ConfigurationError, "#{label}: must be a callable (item, ctx), a condition Hash, true or false, " \
+                                  "got #{value.inspect}"
+      end
+
+      # @return [String, nil] why the step is skipped, or +nil+ when it runs
+      def skip_note(item, ctx)
+        window_note(ctx) || (active?(item, ctx) ? nil : SKIPPED)
+      end
+
+      def window_note(ctx)
+        window&.skip_note(window.now_from(ctx) || invoke(window.clock))
       end
 
       def active?(item, ctx)
@@ -147,19 +184,7 @@ module PriceWaterfall
       # Checks the price going in; {Base} ignores it and overrides this.
       def input!(cents) = cents!(cents, "input price")
 
-      def cents!(value, label)
-        return value if value.is_a?(Integer) && !value.negative?
-
-        raise InvalidAmount, "#{label} must be a non-negative Integer of cents, got #{value.class} " \
-                             "#{value.inspect}#{conversion_hint(value)}"
-      end
-
-      def conversion_hint(value)
-        decimal = value.is_a?(Float) || value.is_a?(String) || (defined?(BigDecimal) && value.is_a?(BigDecimal))
-        return "" unless decimal
-
-        "; convert to Integer cents first (e.g. 45.99 -> 4599)"
-      end
+      def cents!(value, label) = Cents.check!(value, label)
     end
   end
 end

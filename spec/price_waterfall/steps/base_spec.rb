@@ -14,7 +14,8 @@ RSpec.describe PriceWaterfall::Steps::Base do
 
   it "rejects condition:, as a pipeline always needs a starting price" do
     expect { described_class.new(:base, 4599, condition: false) }
-      .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :base: base can't take condition: or skip_if:/)
+      .to raise_error(PriceWaterfall::ConfigurationError,
+                      /\Astep :base: base can't take condition:, skip_if:, starts_at: or ends_at:/)
   end
 
   it "rejects skip_if:" do
