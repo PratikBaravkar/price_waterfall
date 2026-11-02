@@ -45,3 +45,37 @@
 - `PriceWaterfall::Percentage`: percentage parsing on top of `Number`, half-up share of a price, and trace formatting (long decimals
   are rounded to 6 places and marked with `~`).
 - `PriceWaterfall::Resolver` (with `.check_arity!`) and `PriceWaterfall::Values::Literal`.
+- Values described in data, with String or Symbol keys: `{ item: "qty" }`,
+  `{ ctx: "customer.group" }`, `{ ctx: "price_list", key: { item: "sku" } }` (`Values::Path`, reads
+  Hashes only, by keys they have, never their default value; the item or context itself must be a
+  Hash or `nil`, otherwise `InvalidAmount`; lookup keys are also tried in their other String /
+  Symbol form, including Integers) and `{ source: "name" }` for a
+  callable registered in `sources:` (`Values::Source`). `{ value: ... }` passes a literal, including
+  a Hash. Accepted anywhere a step takes a value; unknown keys are rejected.
+- `PriceWaterfall::Registered`: one lookup for registered sources and operators; names must be
+  Strings (with a valid encoding) or Symbols, and a name registered as both a String and a Symbol is rejected. `Base`
+  rejects `operators:` (unless empty) and `clock:` as well as conditions and time windows. Path
+  segments with spaces around them are rejected.
+- Conditions described in data for `condition:` / `skip_if:` (`Conditions::Compiler`): `eq`,
+  `not_eq`, `in`, `not_in`, `gt`, `gte`, `lt`, `lte`, `between`, `present`, `blank`, `all`, `any`,
+  `not`, and operators registered in `operators:` (`op:` / `arg:`). Values are compared without type
+  conversion; impossible comparisons are false. Ordering compares only numbers or Times, and a
+  literal ordering operand must be a number or a `Time` (Strings are read as numbers or zoned
+  ISO-8601 times; `nil` and `Date` are rejected); literal `between` bounds must be in order;
+  `in` / `not_in` take an Array or a Set, and a missing list is empty; `between` needs exactly two
+  bounds; a literal list is built once (a frozen Set for Strings, otherwise a frozen Array), and a
+  list may also be a value description or a callable. Conditions and `key:` lookups
+  nest at most 32 levels deep. Built-in conditions never raise for odd input (a comparison that
+  raises is false). Errors from registered sources and operators, and from Ruby callables inside
+  descriptions, are `StepError` (the original exception when called outside a step), while the
+  gem's own code reports `InvalidAmount`. `condition:` rejects the gem's value resolvers but
+  accepts compiled conditions. Errors name where they are
+  (`condition.all[0]: unknown key "equals"`), including for callable conditions.
+- Time windows: `starts_at:` / `ends_at:` on every step except `Base` (`TimeWindow`), ISO-8601 with
+  a time and a zone (`Z`, `+05:30`, `+0530` or `+05`) or `Time` (`PriceWaterfall::Timestamp`); any other value, such as `false`, and dates that
+  don't exist (`2026-02-30`) are rejected. "Now" is `ctx[:now]`, which must be a `Time` (a String
+  raises, so request data can't move the clock), otherwise `clock:` (default `Time.now`, checked
+  even without a window). Skip notes
+  `skipped (not active: starts ...)` / `skipped (expired ...)`.
+- README sections for steps, value sources, conditions in data and time windows; every README
+  example is run by the spec suite.
