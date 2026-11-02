@@ -27,6 +27,14 @@ RSpec.describe PriceWaterfall::Timestamp do
       expect { described_class.parse("2026-11-27T24:00:00Z") }.to raise_error(ArgumentError)
     end
 
+    it "accepts an hour-only offset" do
+      expect(described_class.parse("2026-11-27T05:00:00+05")).to eq(Time.utc(2026, 11, 27))
+    end
+
+    it "rejects a date alone, though its day looks like an offset" do
+      expect { described_class.parse("2026-11-27") }.to raise_error(ArgumentError, "not a timestamp")
+    end
+
     it "rejects a String without a zone" do
       expect { described_class.parse("2026-11-27T00:00:00") }.to raise_error(ArgumentError, "not a timestamp")
     end

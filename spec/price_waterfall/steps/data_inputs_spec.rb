@@ -51,12 +51,18 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
     it "rejects a source name that is not a String or Symbol" do
       expect { steps::Percent.new(:p, 10, sources: { 1 => ->(_i, _c) {} }) }
         .to raise_error(PriceWaterfall::ConfigurationError,
-                        "step :p: sources: names must be Strings or Symbols, got 1")
+                        "step :p: sources: names must be Strings or Symbols with a valid encoding, got 1")
+    end
+
+    it "rejects a source name with an invalid encoding" do
+      expect { steps::Percent.new(:p, 10, sources: { "\xFF" => ->(_i, _c) {} }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :p: sources: names must be .* valid encoding/)
     end
 
     it "rejects an operator name that is not a String or Symbol in a direct lookup" do
       expect { PriceWaterfall::Conditions::Custom.new(nil, :a, nil, { nil => ->(_v, _a) {} }, at: "if") }
-        .to raise_error(PriceWaterfall::ConfigurationError, "if: operators: names must be Strings or Symbols, got nil")
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        /\Aif: operators: names must be Strings or Symbols.* got nil\z/)
     end
 
     it "rejects sources: registering a name twice" do

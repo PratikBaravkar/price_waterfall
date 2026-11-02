@@ -125,22 +125,26 @@ module PriceWaterfall
       end
 
       # @api private
+      # A list given as a value description or a callable is resolved when the condition runs.
       def list(operator, data, at, sources, size:)
-        return Resolver.nested(data, sources:, at:) if data.is_a?(Hash)
+        return Resolver.nested(data, sources:, at:) if data.is_a?(Hash) || data.respond_to?(:call)
 
         entries = listed(data, at, size).each_with_index.map do |value, index|
           entry(operator, value, "#{at}[#{index}]", sources)
         end
-        return Values::List.new(entries) unless size.nil? && strings?(entries)
+        return Values::List.new(entries) unless entries.all?(Values::Literal)
 
-        Values::Literal.new(Set.new(entries.map(&:value)).freeze)
+        literal_list(entries.map(&:value), size)
       end
 
       # @api private
-      # A literal list of Strings (SKUs, categories) is built once as a Set, so +in+ is a lookup
-      # rather than a scan. Other values keep +==+ semantics in a list (a Set would not match +10+
-      # with +10.0+).
-      def strings?(entries) = entries.all? { |entry| entry.is_a?(Values::Literal) && entry.value.is_a?(String) }
+      # A list of literals is built once. Strings (SKUs, categories) for +in+ / +not_in+ become a
+      # Set, so matching is a lookup rather than a scan; anything else stays an Array, keeping +==+
+      # semantics (a Set would not match +10+ with +10.0+).
+      def literal_list(values, size)
+        strings = size.nil? && values.all?(String)
+        Values::Literal.new(strings ? Set.new(values).freeze : values.freeze)
+      end
 
       # @api private
       # +in+ / +not_in+ take an Array or a Set; +between+ takes an Array of +size+.
@@ -154,9 +158,8 @@ module PriceWaterfall
       # @api private
       # A +between+ whose bounds are both literals must have them in order, or it could never match.
       def range(bounds, data, at)
-        low, high = bounds.is_a?(Values::List) ? bounds.entries : []
-        return bounds unless low.is_a?(Values::Literal) && high.is_a?(Values::Literal)
-        return bounds if Comparison.order(low.value, high.value)&.<=(0)
+        return bounds unless bounds.is_a?(Values::Literal) && bounds.value.is_a?(Array)
+        return bounds if Comparison.order(*bounds.value)&.<=(0)
 
         raise ConfigurationError, "#{at}: must be [low, high], two numbers or two times with low <= high, " \
                                   "got #{data.inspect}"
@@ -178,12 +181,11 @@ module PriceWaterfall
 
         Timestamp.date_like?(data) ? Timestamp.parse(data) : Number.parse(data, at)
       rescue ArgumentError, InvalidAmount
-        hint = %(; a Date has no zone, so write "#{data.strftime("%F")}T00:00:00Z") if data.is_a?(Date)
-        raise ConfigurationError, "#{at}: must be a number, a Time or #{Timestamp::FORMAT}, got #{data.inspect}#{hint}"
+        raise ConfigurationError, "#{at}: must be a number, a Time or #{Timestamp::FORMAT}, got #{data.inspect}" \
+                                  "#{Timestamp.hint(data)}"
       end
       private_class_method :compile_at, :compile_group, :compile_list, :compile_test, :tested_value, :single_operator,
-                           :operand,
-                           :list, :strings?, :listed, :range, :entry, :ordered
+                           :operand, :list, :literal_list, :listed, :range, :entry, :ordered
     end
   end
 end

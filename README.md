@@ -158,7 +158,8 @@ contract.call(4599, { sku: "TEE-1" }, { contracts: { "TEE-1" => 3900 } }) # => [
   Hashes just give `nil`.
 - A lookup `key` is tried as it is, then in its other String / Symbol form, so `"TEE-1"`, `:TEE1`
   and `5` find `{ TEE1: ... }`, `{ "TEE1" => ... }` and `{ "5": ... }`. A key that can't be
-  read (such as a String with broken encoding) just finds nothing.
+  read (such as a String with broken encoding) just finds nothing. A String is never tried as a
+  number: `"123"` does not find `{ 123 => ... }`, since values are never converted.
 - Anything missing along the path gives `nil`, which skips the step (or means "no override"). A
   Hash's default value is never used, and a lookup `key` that is missing finds nothing. `key`
   lookups nest at most 32 levels deep.
@@ -230,7 +231,7 @@ PriceWaterfall::Steps::Percent.new(:promo, 10, condition: { all: [{ ctx: "channe
 ## Time windows
 
 Any step except `Base` can be limited in time with `starts_at:` (inclusive) and `ends_at:`
-(exclusive), as a `Time` or an ISO-8601 String **with a zone** (`Z`, `+05:30` or `+0530`), so
+(exclusive), as a `Time` or an ISO-8601 String **with a zone** (`Z`, `+05:30`, `+0530` or `+05`), so
 "midnight" means the same moment on every server. A date alone (`"2026-11-27"`), a `DateTime` or
 a date that doesn't exist (`"2026-02-30T00:00:00Z"`) is rejected. Outside the window the step is skipped:
 

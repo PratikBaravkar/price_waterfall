@@ -13,7 +13,10 @@ module PriceWaterfall
   # raised by user code and lets it through unchanged, so a compiled condition or resolver called
   # directly raises the original exception, while a step can still report it as a {StepError}.
   module UserCode
-    # Exceptions raised by user code, held weakly so they are not kept alive.
+    # Exceptions raised by user code, held weakly so they are not kept alive. Shared by all threads:
+    # each entry is written once, by the thread that raised it, before anything reads it, which is
+    # safe under MRI's global VM lock (the Rubies CI runs). Wrapping the exception instead would
+    # change its class for callers outside a step.
     RAISED = ObjectSpace::WeakMap.new
 
     # Runs a step's resolver, condition or clock. Anything user code raises (the callable itself,

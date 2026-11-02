@@ -33,9 +33,9 @@ module PriceWaterfall
 
     # @api private
     def name_of(name, label)
-      return name.to_s if name.is_a?(String) || name.is_a?(Symbol)
+      return name.to_s if (name.is_a?(String) && name.valid_encoding?) || name.is_a?(Symbol)
 
-      raise ConfigurationError, "#{label}: names must be Strings or Symbols, got #{name.inspect}"
+      raise ConfigurationError, "#{label}: names must be Strings or Symbols with a valid encoding, got #{name.inspect}"
     end
 
     # Finds a registered callable by name and checks it can be called with +signature+.

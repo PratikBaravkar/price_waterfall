@@ -104,8 +104,8 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
     it "rejects a String operand of an ordering operator that is not a number or a time" do
       expect { compile({ item: "qty", gte: "ten" }) }
         .to raise_error(PriceWaterfall::ConfigurationError,
-                        "condition.gte: must be a number, a Time or an ISO-8601 String with a zone and a real date " \
-                        '(e.g. "2026-11-27T00:00:00Z"), got "ten"')
+                        "condition.gte: must be a number, a Time or an ISO-8601 String with a zone " \
+                        '(Z, +05:30, +0530 or +05) and a real date and time (e.g. "2026-11-27T00:00:00Z"), got "ten"')
     end
 
     it "rejects a nil ordering operand, which could never match" do
@@ -121,6 +121,20 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
       expect { compile({ ctx: "signup_at", lt: Date.new(2026, 1, 1) }) }
         .to raise_error(PriceWaterfall::ConfigurationError,
                         /got #<Date: 2026-01-01 .*>; a Date has no zone, so write "2026-01-01T00:00:00Z"\z/)
+    end
+
+    it "tells a DateTime to become a Time, keeping its time and offset" do
+      expect { compile({ ctx: "at", lt: DateTime.new(2026, 1, 1, 9, 0, 0, "+05:30") }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /; pass a Time instead \(date_time\.to_time keeps/)
+    end
+
+    it "accepts an hour-only zone offset" do
+      expect(compile({ ctx: "at", lt: "2026-01-01T05:00:00+05" }).call({}, { at: Time.utc(2025, 12, 31, 23) }))
+        .to be(true)
+    end
+
+    it "still rejects a date alone, whose day looks like an offset" do
+      expect { compile({ ctx: "at", lt: "2026-11-27" }) }.to raise_error(PriceWaterfall::ConfigurationError)
     end
 
     it "rejects a Date inside between:" do
@@ -152,6 +166,28 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
 
     it "keeps a literal list of numbers as a list, so 10 matches 10.0" do
       expect(compile({ item: "qty", in: [10] }).call({ qty: 10.0 }, {})).to be(true)
+    end
+
+    it "builds a literal list of numbers once, as a frozen Array" do
+      expect(compile({ item: "qty", in: [1, 2] }).operand.call({}, {})).to eq([1, 2]).and be_frozen
+    end
+
+    it "builds literal between: bounds once, as a frozen Array" do
+      expect(compile({ item: "qty", between: [1, "2"] }).operand.call({}, {})).to eq([1, 2]).and be_frozen
+    end
+
+    it "checks between: bounds given as a value: literal" do
+      expect { compile({ ctx: "total", between: { value: [100, 10] } }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition\.between: must be \[low, high\]/)
+    end
+
+    it "accepts a callable for in:" do
+      expect(compile({ item: "sku", in: ->(_item, ctx) { ctx[:skus] } }).call({ sku: "A" }, { skus: ["A"] }))
+        .to be(true)
+    end
+
+    it "accepts a callable for between:" do
+      expect(compile({ item: "qty", between: ->(_item, _ctx) { [1, 5] } }).call({ qty: 3 }, {})).to be(true)
     end
 
     it "keeps a list with a value description as a list" do
