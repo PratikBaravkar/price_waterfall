@@ -1,0 +1,88 @@
+# frozen_string_literal: true
+
+RSpec.describe PriceWaterfall::Conditions::Reason do
+  def why(data, item: {}, ctx: {}, operators: {})
+    PriceWaterfall::Conditions::Compiler.compile(data, at: "condition", operators:).check(item, ctx).last.call
+  end
+
+  describe "comparisons" do
+    {
+      [{ item: "qty", gte: 10 }, { qty: 4 }] => "item.qty 4 < 10",
+      [{ item: "qty", gte: 10 }, { qty: 12 }] => "item.qty 12 >= 10",
+      [{ item: "qty", gt: 10 }, { qty: 4 }] => "item.qty 4 <= 10",
+      [{ item: "qty", lt: 10 }, { qty: 12 }] => "item.qty 12 >= 10",
+      [{ item: "qty", lte: 10 }, { qty: 12 }] => "item.qty 12 > 10",
+      [{ item: "qty", gte: 10 }, { qty: "12" }] => 'item.qty "12" can\'t be compared with 10',
+      [{ item: "qty", gte: 10 }, {}] => "item.qty nil can't be compared with 10",
+      [{ item: "qty", between: [1, 5] }, { qty: 9 }] => "item.qty 9 not between [1, 5]",
+      [{ item: "qty", between: [1, 5] }, { qty: "3" }] => 'item.qty "3" can\'t be compared with [1, 5]',
+      [{ item: "c", eq: "a" }, { c: "b" }] => 'item.c "b" != "a"',
+      [{ item: "c", not_eq: "a" }, { c: "a" }] => 'item.c "a" == "a"',
+      [{ item: "c", in: %w[a b] }, { c: "z" }] => 'item.c "z" not in ["a", "b"]',
+      [{ item: "c", not_in: %w[a b] }, { c: "a" }] => 'item.c "a" in ["a", "b"]',
+      [{ item: "c", present: true }, { c: " " }] => 'item.c " " is not present',
+      [{ item: "c", blank: true }, { c: "x" }] => 'item.c "x" is not blank',
+      [{ value: 3, eq: 4 }, {}] => "3 != 4"
+    }.each do |(data, item), expected|
+      it "explains #{data} with #{item} as #{expected}" do
+        expect(why(data, item:)).to eq(expected)
+      end
+    end
+
+    it "says a list from the context that isn't a list can't be compared" do
+      expect(why({ item: "c", in: { ctx: "allowed" } }, item: { c: "a" }, ctx: { allowed: "a" }))
+        .to eq('item.c "a" can\'t be compared with "a"')
+    end
+
+    it "names a lookup path with its key" do
+      expect(why({ ctx: "prices", key: { item: "sku" }, gte: 100 }, item: { sku: "A" }, ctx: { prices: { "A" => 50 } }))
+        .to eq("ctx.prices[item.sku] 50 < 100")
+    end
+  end
+
+  describe "registered operators" do
+    let(:operators) { { vip: ->(customer, _arg) { customer[:vip] }, over: ->(spend, limit) { spend > limit } } }
+
+    it "explains an operator that failed" do
+      expect(why({ ctx: "customer", op: "vip" }, ctx: { customer: { vip: false } }, operators:))
+        .to eq("ctx.customer {1 key} is not vip")
+    end
+
+    it "explains an operator that held, with its argument" do
+      expect(why({ ctx: "spend", op: "over", arg: 100 }, ctx: { spend: 150 }, operators:))
+        .to eq("ctx.spend 150 is over 100")
+    end
+  end
+
+  describe ".show" do
+    it "writes a short list in full" do
+      expect(described_class.show(Set["a", "b"])).to eq('["a", "b"]')
+    end
+
+    it "cuts a long list short, counting the rest" do
+      expect(described_class.show((1..5000).to_a)).to eq("[1, 2, 3, ... 4997 more]")
+    end
+
+    it "shows only the size of a Hash" do
+      expect([described_class.show({}), described_class.show({ a: 1, b: 2 })]).to eq(["{0 keys}", "{2 keys}"])
+    end
+
+    it "cuts a long value short" do
+      expect(described_class.show("x" * 100)).to eq(%("#{"x" * 36}...))
+    end
+
+    it "falls back to the class name when inspect raises" do
+      odd = Class.new { def inspect = raise("no") }
+      stub_const("Odd", odd)
+      expect(described_class.show(odd.new)).to eq("#<Odd>")
+    end
+
+    it "names an unlabelled resolver" do
+      expect(described_class.label(->(_item, _ctx) {})).to eq("value")
+    end
+
+    it "labels a callable inside a description" do
+      expect(why({ item: "qty", gte: ->(_item, _ctx) { 10 } }, item: { qty: 4 })).to eq("item.qty 4 < 10")
+    end
+  end
+end

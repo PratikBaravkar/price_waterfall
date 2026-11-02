@@ -2,7 +2,8 @@
 
 # Runs every Ruby example in README.md, so the docs can't drift from the code.
 #
-# - A line ending in "# => value" checks that the expression before it equals the value.
+# - A line ending in "# => value" checks that the expression before it equals the value. For a
+#   long expression, "# => value" may go on the next line instead.
 # - A line ending in "# raises Some::Error" checks that the expression raises it.
 # - A block preceded by "<!-- readme-spec: skip ... -->" is not run (e.g. a planned API).
 module ReadmeExamples
@@ -19,7 +20,8 @@ module ReadmeExamples
 
   # Turns the "# =>" and "# raises" annotations into expectations.
   def self.with_expectations(code)
-    code.gsub(/^(\s*)(.+?)\s+# => (.+)$/, "\\1expect(\\2).to eq(\\3)")
+    code.gsub(/\n[ \t]*# => /, " # => ")
+        .gsub(/^(\s*)(.+?)\s+# => (.+)$/, "\\1expect(\\2).to eq(\\3)")
         .gsub(/^(\s*)(.+?)\s+# raises ([\w:]+)$/, "\\1expect { \\2 }.to raise_error(\\3)")
   end
 end

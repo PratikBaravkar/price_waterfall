@@ -13,7 +13,8 @@ module PriceWaterfall
     #
     # Steps are frozen on creation and keep no state between calls, so they are thread-safe.
     class Step
-      # Note recorded when +condition:+ / +skip_if:+ skips the step.
+      # Note recorded when a callable +condition:+ / +skip_if:+ skips the step; a data condition
+      # says why instead (+skipped (condition: item.qty 4 < 10)+).
       SKIPPED = "skipped (condition)"
 
       # @return [Symbol]
@@ -60,6 +61,8 @@ module PriceWaterfall
       end
 
       abstract!
+
+      include Skipping
 
       # @param name [Symbol, String]
       # @param condition [#call, Hash, Boolean, nil] callable +(item, ctx)+, a condition described
@@ -147,21 +150,6 @@ module PriceWaterfall
         raise ConfigurationError, "#{label}: #{e.message}"
       end
 
-      # @return [String, nil] why the step is skipped, or +nil+ when it runs
-      def skip_note(item, ctx)
-        window_note(ctx) || (active?(item, ctx) ? nil : SKIPPED)
-      end
-
-      def window_note(ctx)
-        window&.skip_note(window.now_from(ctx) || invoke(window.clock))
-      end
-
-      def active?(item, ctx)
-        return false if condition && !invoke(condition, item, ctx)
-
-        !(skip_if && invoke(skip_if, item, ctx))
-      end
-
       # @return [Array(Integer, String)]
       def apply(_cents, _item, _ctx)
         raise NotImplementedError, "#{self.class} must implement #apply"
@@ -169,7 +157,7 @@ module PriceWaterfall
 
       # Calls a resolver, condition or clock; see {UserCode.invoke}. An error from the gem's own code
       # is left for {#call} to report as InvalidAmount.
-      def invoke(callable, *) = UserCode.invoke(callable, name, *)
+      def invoke(callable, *, via: :call) = UserCode.invoke(callable, name, *, via:)
 
       # Runs build-time checks, reporting any problem as a ConfigurationError naming the step.
       def configure

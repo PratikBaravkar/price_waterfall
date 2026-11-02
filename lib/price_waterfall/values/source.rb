@@ -28,6 +28,9 @@ module PriceWaterfall
       # @param ctx [Object]
       # @return [Object] whatever the registered callable returns
       def call(item, ctx) = UserCode.call(callable, item, ctx)
+
+      # @return [String] how a trace names this source: +source contract_price+
+      def label = "source #{name}"
     end
   end
 end

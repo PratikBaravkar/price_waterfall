@@ -17,8 +17,11 @@ module PriceWaterfall
 
       # @param item [Object]
       # @param ctx [Object]
-      # @return [Boolean]
-      def call(item, ctx) = !condition.call(item, ctx)
+      # @return [Array(Boolean, #call)] whether the condition does not hold, and a callable returning why
+      def check(item, ctx)
+        held, why = condition.check(item, ctx)
+        [!held, -> { "not (#{why.call})" }]
+      end
     end
   end
 end

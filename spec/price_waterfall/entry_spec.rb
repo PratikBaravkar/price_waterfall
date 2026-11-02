@@ -1,0 +1,73 @@
+# frozen_string_literal: true
+
+RSpec.describe PriceWaterfall::Entry do
+  let(:entry) { described_class.new(step: :customer_tier, before: 4599, after: 4139, note: "-460 (10%)") }
+
+  it "keeps the step, prices and note" do
+    expect([entry.step, entry.before, entry.after, entry.note]).to eq([:customer_tier, 4599, 4139, "-460 (10%)"])
+  end
+
+  it "gives the change as after - before" do
+    expect(entry.delta).to eq(-460)
+  end
+
+  it "gives a positive delta for a surcharge" do
+    expect(entry.with(after: 4829).delta).to eq(230)
+  end
+
+  it "turns a String step name into a Symbol" do
+    expect(described_class.new(step: "base", before: 0, after: 1, note: "base").step).to eq(:base)
+  end
+
+  it "includes the delta in to_h" do
+    expect(entry.to_h).to eq({ step: :customer_tier, before: 4599, after: 4139, delta: -460, note: "-460 (10%)" })
+  end
+
+  it "is frozen, with a frozen note" do
+    note = +"base"
+    expect(described_class.new(step: :base, before: 0, after: 1, note:)).to be_frozen.and(
+      have_attributes(note: be_frozen)
+    )
+  end
+
+  it "does not freeze the caller's note" do
+    note = +"base"
+    described_class.new(step: :base, before: 0, after: 1, note:)
+    expect(note).not_to be_frozen
+  end
+
+  it "compares by value" do
+    expect(entry).to eq(entry.with(note: "-460 (10%)"))
+  end
+
+  context "with invalid values" do
+    it "rejects a price that is not whole cents" do
+      expect { described_class.new(step: :a, before: 0, after: 45.99, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentry after must be a non-negative Integer of cents/)
+    end
+
+    it "rejects a negative price" do
+      expect { described_class.new(step: :a, before: -1, after: 0, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentry before must be/)
+    end
+
+    it "rejects a blank step" do
+      expect { described_class.new(step: " ", before: 0, after: 0, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, 'entry step must be a non-blank Symbol or String, got " "')
+    end
+
+    it "rejects a step of another type" do
+      expect { described_class.new(step: 1, before: 0, after: 0, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /got 1\z/)
+    end
+
+    it "rejects a note that is not a String" do
+      expect { described_class.new(step: :a, before: 0, after: 0, note: nil) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "entry note must be a String, got nil")
+    end
+
+    it "validates with too" do
+      expect { entry.with(after: -5) }.to raise_error(PriceWaterfall::InvalidAmount)
+    end
+  end
+end

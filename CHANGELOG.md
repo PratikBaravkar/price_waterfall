@@ -79,3 +79,12 @@
   `skipped (not active: starts ...)` / `skipped (expired ...)`.
 - README sections for steps, value sources, conditions in data and time windows; every README
   example is run by the spec suite.
+- `PriceWaterfall::Entry` (one step of a trace: `step`, `before`, `after`, `delta`, `note`) and
+  `PriceWaterfall::Result` (`cents`, frozen `entries`, `version`, `explain`, `to_h`). Both are
+  frozen, validated (whole non-negative cents; entries must follow on from each other; `version`
+  is a String or nil) and compare by value. `explain` writes one line per step with names aligned
+  and prices right-aligned; `to_h` is ready to store as JSON.
+- Skipped data conditions say why in the note: `skipped (condition: item.qty 4 < 10)`,
+  `skipped (condition: item.qty "12" can't be compared with 10)`,
+  `skipped (skip_if: item.net_price true is present)`. Values are shortened, and Hashes show only
+  their size; callable conditions keep `skipped (condition)`.

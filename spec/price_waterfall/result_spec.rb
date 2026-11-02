@@ -1,0 +1,112 @@
+# frozen_string_literal: true
+
+RSpec.describe PriceWaterfall::Result do
+  def entry(step, before, after, note) = PriceWaterfall::Entry.new(step:, before:, after:, note:)
+
+  let(:entries) do
+    [entry(:base, 0, 4599, "base"), entry(:price_list, 4599, 4599, "no override"),
+     entry(:customer_tier, 4599, 4139, "-460 (10%)"), entry(:volume, 4139, 4139, "skipped (qty 4 below 10)"),
+     entry(:rounding, 4139, 4140, "half_up to 5")]
+  end
+  let(:result) { described_class.new(entries:, version: "2026-11-01") }
+
+  it "gives the last entry's price as the final price" do
+    expect(result.cents).to eq(4140)
+  end
+
+  it "gives 0 when there are no entries" do
+    expect(described_class.new(entries: []).cents).to eq(0)
+  end
+
+  it "keeps the version" do
+    expect(result.version).to eq("2026-11-01")
+  end
+
+  it "has no version unless given one" do
+    expect(described_class.new(entries:).version).to be_nil
+  end
+
+  describe "#explain" do
+    let(:explained) do
+      <<~TEXT.chomp
+        base               4599  base
+        price_list         4599  no override
+        customer_tier      4139  -460 (10%)
+        volume             4139  skipped (qty 4 below 10)
+        rounding           4140  half_up to 5
+      TEXT
+    end
+
+    it "writes one line per step, names aligned and prices right-aligned" do
+      expect(result.explain).to eq(explained)
+    end
+
+    it "is empty without entries" do
+      expect(described_class.new(entries: []).explain).to eq("")
+    end
+
+    it "is also the String form" do
+      expect(result.to_s).to eq(result.explain)
+    end
+  end
+
+  describe "#to_h" do
+    it "gives the price, version and every entry, ready to store" do
+      expect(result.to_h).to include(cents: 4140, version: "2026-11-01")
+        .and include(entries: include({ step: :customer_tier, before: 4599, after: 4139, delta: -460,
+                                        note: "-460 (10%)" }))
+    end
+
+    it "round-trips through JSON" do
+      require "json"
+      expect(JSON.parse(JSON.generate(result.to_h))["entries"].first)
+        .to eq({ "step" => "base", "before" => 0, "after" => 4599, "delta" => 4599, "note" => "base" })
+    end
+  end
+
+  it "is frozen, with frozen entries and version" do
+    version = +"v1"
+    expect(described_class.new(entries:, version:)).to be_frozen
+      .and(have_attributes(entries: be_frozen, version: be_frozen))
+  end
+
+  it "does not freeze the caller's Array or version" do
+    list = entries.dup
+    version = +"v1"
+    described_class.new(entries: list, version:)
+    expect([list.frozen?, version.frozen?]).to eq([false, false])
+  end
+
+  it "compares by value" do
+    expect(result).to eq(described_class.new(entries: entries.dup, version: "2026-11-01"))
+  end
+
+  context "with invalid values" do
+    it "rejects entries that do not follow on from each other" do
+      expect { described_class.new(entries: [entry(:base, 0, 100, "base"), entry(:promo, 90, 80, "-10")]) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "entry :promo starts at 90, but :base ended at 100")
+    end
+
+    it "rejects entries that are not Entry objects" do
+      expect { described_class.new(entries: [{ step: :base }]) }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentries must be an Array of PriceWaterfall::Entry/)
+    end
+
+    it "rejects entries that are not an Array" do
+      expect { described_class.new(entries: nil) }.to raise_error(PriceWaterfall::InvalidAmount)
+    end
+
+    it "rejects a version that is not a String" do
+      expect { described_class.new(entries:, version: 7) }
+        .to raise_error(PriceWaterfall::ConfigurationError, "version must be a String or nil, got 7")
+    end
+
+    it "validates with too" do
+      expect { result.with(version: :v2) }.to raise_error(PriceWaterfall::ConfigurationError)
+    end
+  end
+
+  it "replaces the version with with" do
+    expect(result.with(version: "v2")).to have_attributes(version: "v2", cents: 4140)
+  end
+end

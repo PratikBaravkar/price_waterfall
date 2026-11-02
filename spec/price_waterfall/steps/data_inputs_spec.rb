@@ -116,7 +116,8 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
     end
 
     it "skips when the condition does not hold" do
-      expect(black_friday.call(1000, { category: "hats" }, shopper)).to eq([1000, "skipped (condition)"])
+      expect(black_friday.call(1000, { category: "hats" }, shopper))
+        .to eq([1000, 'skipped (condition: item.category "hats" not in ["apparel", "shoes"])'])
     end
 
     it "applies when a not_in list is missing from the context" do
@@ -136,7 +137,8 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
 
     it "checks a between: range from the context has exactly two bounds" do
       step = steps::Percent.new(:p, 10, condition: { ctx: "total", between: { ctx: "range" } })
-      expect(step.call(100, {}, { total: 25, range: [10, 20, 30] })).to eq([100, "skipped (condition)"])
+      expect(step.call(100, {}, { total: 25, range: [10, 20, 30] }))
+        .to eq([100, "skipped (condition: ctx.total 25 can't be compared with [10, 20, 30])"])
     end
 
     it "accepts a Set from the context for in" do
@@ -151,7 +153,8 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
 
     it "accepts a data condition for skip_if:" do
       step = steps::Percent.new(:promo, 10, skip_if: { item: "net_price", present: true })
-      expect(step.call(1000, { net_price: true }, {})).to eq([1000, "skipped (condition)"])
+      expect(step.call(1000, { net_price: true }, {}))
+        .to eq([1000, "skipped (skip_if: item.net_price true is present)"])
     end
 
     it "names the step and the condition's position in errors" do
@@ -161,7 +164,8 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
 
     it "is false rather than raising for a coupon code with an invalid encoding" do
       step = steps::Percent.new(:coupon, 10, condition: { ctx: "coupon", blank: true })
-      expect(step.call(1000, {}, { coupon: "\xFF" })).to eq([1000, "skipped (condition)"])
+      expect(step.call(1000, {}, { coupon: "\xFF" }))
+        .to eq([1000, 'skipped (condition: ctx.coupon "\xFF" is not blank)'])
     end
 
     it "blames a registered operator that raises on user code" do

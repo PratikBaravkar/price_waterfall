@@ -63,8 +63,28 @@ module PriceWaterfall
 
       # @param item [Object]
       # @param ctx [Object]
-      # @return [Boolean]
-      def call(item, ctx) = test(value.call(item, ctx), operand.call(item, ctx))
+      # @return [Array(Boolean, #call)] whether the comparison holds, and a callable returning why
+      def check(item, ctx)
+        found = value.call(item, ctx)
+        against = operand.call(item, ctx)
+        held = test(found, against)
+        [held, lambda {
+          Reason.comparison(Reason.subject(value, found), operator, against,
+                            held:, comparable: held || Comparison.comparable?(operator, found, against))
+        }]
+      end
+
+      # @api private
+      # @return [Boolean] whether +value+ and +operand+ are of kinds the operator can compare
+      def self.comparable?(operator, value, operand)
+        case operator
+        when :gt, :gte, :lt, :lte then !order(value, operand).nil?
+        when :between
+          operand.is_a?(Array) && operand.size == 2 && operand.none? { |bound| order(value, bound).nil? }
+        when :in, :not_in then !list(operand).nil?
+        else true
+        end
+      end
 
       # @api private
       # @return [Integer, nil] +left <=> right+ for two real numbers or two Times, otherwise +nil+

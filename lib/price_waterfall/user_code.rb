@@ -25,10 +25,11 @@ module PriceWaterfall
     #
     # @param callable [#call]
     # @param step [Symbol] the step's name
+    # @param via [Symbol] the method to call: +:call+, or +:check+ for a compiled condition's reason
     # @return [Object] whatever +callable+ returns
     # @raise [StepError] if user code raised; its +cause+ is the original exception
-    def self.invoke(callable, step, *)
-      callable.call(*)
+    def self.invoke(callable, step, *, via: :call)
+      callable.public_send(via, *)
     rescue StandardError => e
       raise unless RAISED.key?(e) || !callable.is_a?(Builtin)
 
@@ -64,6 +65,9 @@ module PriceWaterfall
       # @param ctx [Object]
       # @return [Object] whatever the callable returns
       def call(item, ctx) = UserCode.call(callable, item, ctx)
+
+      # @return [String] how a trace names a callable
+      def label = "callable"
     end
   end
 end

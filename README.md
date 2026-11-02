@@ -198,8 +198,18 @@ black_friday = PriceWaterfall::Steps::Percent.new(
                          { "ctx" => "customer.group", "not_eq" => "staff" }] }
 )
 black_friday.call(1000, { category: "shoes" }, { customer: { group: "retail" } }) # => [800, "-200 (20%)"]
-black_friday.call(1000, { category: "shoes" }, { customer: { group: "staff" } })  # => [1000, "skipped (condition)"]
+black_friday.call(1000, { category: "shoes" }, { customer: { group: "staff" } })
+# => [1000, "skipped (condition: ctx.customer.group \"staff\" == \"staff\")"]
+black_friday.call(1000, { category: "hats" }, { customer: { group: "retail" } })
+# => [1000, "skipped (condition: item.category \"hats\" not in [\"apparel\", \"shoes\"])"]
 ```
+
+- **Skipped steps say why.** The note names the value that failed and what it was compared with,
+  written as the test that did hold (`item.qty 4 < 10`), or `can't be compared with` when the types
+  don't fit (`item.qty "12" can't be compared with 10`). `skip_if:` says what matched
+  (`skipped (skip_if: item.net_price true is present)`). Long lists are cut short and a Hash shows
+  only its size, but other values from the item and context do appear, so treat notes as internal.
+  A Ruby callable condition can't say why, so its note stays `skipped (condition)`.
 
 - **No type guessing.** Values are compared as they are: `"10"` is not `10`, and a comparison that
   can't be made (`nil >= 10`, `"12" >= 10`, or an object whose `==` raises) is false, never an
@@ -250,6 +260,43 @@ customer can't move the clock through request data. Parse it yourself for a prev
 Hash is never read for "now".
 Otherwise it comes from `clock:` (a callable with no arguments), which defaults to `Time.now`.
 `clock:` is checked even on a step without a window.
+
+## Results and explain
+
+Every price comes back as a `PriceWaterfall::Result`: the final `cents`, one `Entry` per step
+(name, price before and after, the change, and the note), and the `version` of the rules that
+produced it. Pipelines (coming next) build it for you; it can also be built from entries directly:
+
+```ruby
+entry = ->(step, before, after, note) { PriceWaterfall::Entry.new(step:, before:, after:, note:) }
+result = PriceWaterfall::Result.new(
+  entries: [entry.(:base, 0, 4599, "base"),
+            entry.(:customer_tier, 4599, 4139, "-460 (10%)"),
+            entry.(:volume, 4139, 4139, "skipped (condition: item.qty 4 < 10)"),
+            entry.(:rounding, 4139, 4140, "half_up to 5")],
+  version: "2026-11-01"
+)
+result.cents                   # => 4140
+result.entries[1].delta        # => -460
+result.explain.lines.first     # => "base               4599  base\n"
+result.to_h[:entries].first    # => { step: :base, before: 0, after: 4599, delta: 4599, note: "base" }
+```
+
+`puts result.explain` prints one line per step, names aligned and prices right-aligned:
+
+```text
+base               4599  base
+customer_tier      4139  -460 (10%)
+volume             4139  skipped (condition: item.qty 4 < 10)
+rounding           4140  half_up to 5
+```
+
+- **`version`** is any String your app chooses (a date, a git sha, a database row id), so a stored
+  price can be traced back to the rules that made it.
+- **`to_h`** gives `cents`, `version` and every entry as plain values, ready to store as JSON for an
+  audit trail.
+- **Entries must follow on**: each starts at the price the previous one ended at, so a trace can't
+  be stitched together wrongly. Results and entries are frozen and compare by value.
 
 ## Development
 

@@ -20,6 +20,9 @@ module PriceWaterfall
       # @param _ctx [Object] ignored
       # @return [Object] {#value}
       def call(_item, _ctx) = value
+
+      # @return [String] how a trace shows this value, shortened
+      def label = Conditions::Reason.show(value)
     end
   end
 end
