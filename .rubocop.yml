@@ -18,3 +18,7 @@ Metrics/BlockLength:
   Exclude:
     - "spec/**/*"
     - "*.gemspec"
+
+# Keyword arguments are named at every call site, so they don't make a signature hard to read.
+Metrics/ParameterLists:
+  CountKeywordArgs: false

@@ -21,7 +21,8 @@ module PriceWaterfall
       # @param tiers [Hash{Integer, String, Symbol, Numeric => Integer, Rational, Float, BigDecimal, String}]
       #   minimum quantity => percentage; a minimum is any positive whole number, written as
       #   +10+, +10.0+, +"10"+, +"+10"+ or +:"10"+
-      # @param quantity [#call, Object] callable +(item, ctx)+ or a literal number or numeric String
+      # @param quantity [#call, Hash, Object] callable +(item, ctx)+, a value description such as
+      #   +{ item: "qty" }+, or a literal number or numeric String
       # @raise [ConfigurationError] if +tiers+ is empty, a minimum is not a positive integer or is
       #   repeated, a percentage is invalid, or +quantity+ is invalid
       def initialize(name, tiers, quantity:, **)
@@ -30,6 +31,8 @@ module PriceWaterfall
       end
 
       private
+
+      def input_label = "quantity"
 
       def apply(cents, item, ctx)
         qty = value(item, ctx)

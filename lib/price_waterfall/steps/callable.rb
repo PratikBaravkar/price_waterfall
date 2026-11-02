@@ -15,19 +15,23 @@ module PriceWaterfall
       # Also takes +condition:+ / +skip_if:+, see {Step#initialize}.
       #
       # @param name [Symbol, String]
-      # @param input [#call, Object] callable +(item, ctx)+ or a literal value
+      # @param input [#call, Hash, Object] callable +(item, ctx)+, a value description such as
+      #   +{ ctx: "tier_discount" }+ (see {Resolver.describe}), or a literal value
       # @raise [ConfigurationError] if +name+ or a literal +input+ is invalid, or a callable +input+
       #   does not take +(item, ctx)+
       def initialize(name, input, **)
         super(name, **)
         configure do
-          resolver = Resolver.build(input)
+          resolver = Resolver.build(input, sources:, at: input_label)
           @literal = resolver.is_a?(Values::Literal)
           @resolver = @literal ? Values::Literal.new(check_value(resolver.value)) : resolver
         end
       end
 
       private
+
+      # Names the input in error messages about its description.
+      def input_label = "value"
 
       def value(item, ctx) = @literal ? resolver.value : check_value(invoke(resolver, item, ctx))
 

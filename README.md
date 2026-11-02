@@ -9,6 +9,7 @@ customer-group discounts, volume tiers, rounding. When a line comes out wrong, n
 quickly answer *"why is this line $41.40?"*. PriceWaterfall runs those layers as an explicit,
 ordered pipeline and returns the final price in integer cents together with a step-by-step trace.
 
+<!-- readme-spec: skip (planned API) -->
 ```ruby
 pricing = PriceWaterfall.define do
   base { |item, _ctx| item[:list_price_cents] }
@@ -36,6 +37,219 @@ result.explain
 - Immutable results.
 
 Supported Rubies: 3.2 and newer.
+
+## Steps
+
+A pipeline is an ordered list of steps. Each step takes the running price in integer cents and
+returns the new price and a note for the trace. The pipeline and its DSL are still being built; the
+step classes below are what they're made of, and can already be used on their own.
+
+| Step | What it does | Trace notes |
+|---|---|---|
+| `Base` | Starting price; first in every pipeline, never conditional | `base` |
+| `Override` | Replaces the price when its value isn't `nil` (price lists, contract prices) | `override (was 4599)`, `no override` |
+| `Percent` | Percentage discount, 0–100 | `-460 (10%)` |
+| `Surcharge` | Percentage increase, 0 or more | `+230 (5%)` |
+| `Amount` | Fixed discount in cents | `-500 (fixed)` |
+| `Tiered` | Percentage discount picked by quantity | `-350 (10% at qty >= 50)`, `skipped (qty 4 below 10)` |
+| `Round` | Rounds to a multiple of N cents | `half_up to 5` |
+| `Custom` | Your own logic, as a block or callable | the note you return |
+
+Every step answers `call(cents, item, ctx)` with `[new_cents, note]`:
+
+```ruby
+steps = PriceWaterfall::Steps
+
+steps::Base.new(:base, ->(item, _ctx) { item[:list_price_cents] }).call(0, { list_price_cents: 4599 }, {}) # => [4599, "base"]
+steps::Percent.new(:customer_tier, 10).call(4599, {}, {})  # => [4139, "-460 (10%)"]
+steps::Surcharge.new(:small_order, 5).call(4599, {}, {})   # => [4829, "+230 (5%)"]
+steps::Amount.new(:loyalty, 500).call(4000, {}, {})        # => [3500, "-500 (fixed)"]
+steps::Round.new(mode: :half_up, to: 5).call(4139, {}, {}) # => [4140, "half_up to 5"]
+
+volume = steps::Tiered.new(:volume, { 10 => 5, 50 => 10 }, quantity: ->(item, _ctx) { item[:qty] })
+volume.call(3500, { qty: 60 }, {}) # => [3150, "-350 (10% at qty >= 50)"]
+volume.call(3500, { qty: 4 }, {})  # => [3500, "skipped (qty 4 below 10)"]
+
+floor = steps::Custom.new(:min_margin) { |cents, item, _ctx| [[cents, item[:cost_cents]].max, "floor at cost"] }
+floor.call(1000, { cost_cents: 1200 }, {}) # => [1200, "floor at cost"]
+```
+
+### Inputs
+
+A step's value (the price, percentage, amount or quantity) can be:
+
+- a literal: `Percent.new(:promo, 10)`, `"12.5"`, `Rational(1, 3)`;
+- a callable taking `(item, ctx)`: `->(_item, ctx) { ctx[:tier_discount] }`;
+- a value described in data, such as `{ ctx: "tier_discount" }` (see [Value sources](#value-sources)).
+
+Literals are checked once, when the step is built. Values from callables and data are checked every
+time the step runs. A `nil` or zero value skips the step (`skipped (no percentage)`,
+`skipped (no amount)`), and an `Override` that gets `nil` leaves the price alone.
+
+### Semantics
+
+- **Integer cents in and out.** A Float, BigDecimal or String price is rejected, with a hint to
+  convert it first (`45.99 -> 4599`).
+- **Exact percentages.** All maths uses `Rational`; a Float percentage is read through its decimal
+  form, so `12.5` is exactly 12.5%. A percentage share is rounded half up to whole cents before
+  it's applied, and a share that rounds to 0 cents is skipped (`skipped (1% rounds to 0)`).
+- **Discounts compound** in step order: each step works on the price left by the one before.
+- **No negative prices.** `Amount` caps the price at 0 by default
+  (`-300 (fixed 500, capped at price)`); pass `cap: false` to raise instead.
+- **Rounding modes** are `half_up`, `bankers`, `ceiling` and `floor`, as Symbols or Strings. A
+  rounding step is named `:rounding` unless you name it, so a pipeline can round more than once:
+  `Round.new(:pre_tax, mode: :floor)`.
+- **Steps are frozen** once built, so one definition can be shared across threads.
+
+### Conditions
+
+Every step except `Base` takes `condition:` (run only when true) and `skip_if:` (skip when true).
+Each is a callable `(item, ctx)`, a condition described in data (see [Conditions in data](#conditions-in-data)),
+`true` or `false`. Anything else, such as a mistyped `:premium?` or the String `"false"`, is
+rejected when the step is built, so a typo can't apply a discount to everyone.
+
+```ruby
+promo = PriceWaterfall::Steps::Percent.new(:promo, 10, skip_if: ->(item, _ctx) { item[:net_price] })
+promo.call(1000, { net_price: true }, {}) # => [1000, "skipped (condition)"]
+```
+
+### Errors
+
+Every error is a `PriceWaterfall::Error` and names the step, in the message and in `#step`:
+
+| Error | When |
+|---|---|
+| `ConfigurationError` | A step is built with something invalid: a percentage of 150, an unknown rounding mode, a callable taking the wrong arguments, a malformed condition |
+| `InvalidAmount` | A value at run time isn't allowed: a Float price, a negative quantity, a price that would go below 0 with `cap: false`, an item or context that isn't a Hash when a data path reads it; also any unexpected error in the gem's own code |
+| `StepError` | Your code (a callable, block, registered source or operator) raised; the original exception is its `cause`. Paths and conditions described in data are the gem's code, so they never cause a `StepError` |
+
+```ruby
+PriceWaterfall::Steps::Percent.new(:promo, 150) # raises PriceWaterfall::ConfigurationError
+```
+
+## Value sources
+
+Instead of a Ruby callable, a value can be described in data, so it can live in a JSON config or
+a database column. Keys may be Strings or Symbols.
+
+| Description | Reads |
+|---|---|
+| `{ "item": "qty" }` | `item[:qty]` |
+| `{ "ctx": "customer.group" }` | `ctx[:customer][:group]` |
+| `{ "ctx": "price_list", "key": { "item": "sku" } }` | `ctx[:price_list][item[:sku]]` |
+| `{ "source": "contract_price" }` | a function you registered in Ruby |
+| `{ "value": { "min": 1, "max": 5 } }` | the value itself, as it is |
+
+```ruby
+price_list = PriceWaterfall::Steps::Override.new(:price_list, { "ctx" => "price_list", "key" => { "item" => "sku" } })
+price_list.call(4599, { sku: "TEE-1" }, { price_list: { "TEE-1" => 4000 } }) # => [4000, "override (was 4599)"]
+price_list.call(4599, { sku: "CAP-9" }, { price_list: { "TEE-1" => 4000 } }) # => [4599, "no override"]
+
+contract = PriceWaterfall::Steps::Override.new(:contract, { source: "contract_price" },
+                                               sources: { contract_price: ->(item, ctx) { ctx.dig(:contracts, item[:sku]) } })
+contract.call(4599, { sku: "TEE-1" }, { contracts: { "TEE-1" => 3900 } }) # => [3900, "override (was 4599)"]
+```
+
+- Paths only read Hashes, by key: never methods, so a config can't run code. Each segment is tried
+  as a Symbol, then as a String, exactly as written: `"qty "` with a space is rejected.
+- **The item and context must be Hashes** (or `nil`) for data paths. Anything else, such as a
+  Struct or Rails' `ActionController::Parameters`, raises `InvalidAmount` rather than silently
+  reading `nil`: pass a Hash you build, such as `record.attributes`. Values nested inside them that aren't
+  Hashes just give `nil`.
+- A lookup `key` is tried as it is, then in its other String / Symbol form, so `"TEE-1"`, `:TEE1`
+  and `5` find `{ TEE1: ... }`, `{ "TEE1" => ... }` and `{ "5": ... }`. A key that can't be
+  read (such as a String with broken encoding) just finds nothing. A String is never tried as a
+  number: `"123"` does not find `{ 123 => ... }`, since values are never converted.
+- Anything missing along the path gives `nil`, which skips the step (or means "no override"). A
+  Hash's default value is never used, and a lookup `key` that is missing finds nothing. `key`
+  lookups nest at most 32 levels deep.
+- A Hash given as a value is read as a description, so wrap a literal Hash in `value`:
+
+```ruby
+PriceWaterfall::Resolver.build({ "value" => { "min" => 1 } }).call({}, {}) # => { "min" => 1 }
+```
+
+- A source is a callable `(item, ctx)` passed in `sources:`. Data can only name sources you
+  registered, and an unknown name is rejected when the step is built, as is a name registered
+  twice (`"vip"` and `:vip`).
+
+> **Build `item` and `ctx` yourself.** Data paths and conditions read whatever these Hashes
+> contain, so never pass request params straight in (`ctx = params.to_h`): a customer could add
+> `customer.group` or other keys a rule depends on. Copy in only the values you trust.
+
+## Conditions in data
+
+A condition reads a value (same forms as above) and tests it with one operator:
+
+| Operator | Example |
+|---|---|
+| `eq`, `not_eq` | `{ "ctx": "channel", "eq": "wholesale" }` |
+| `in`, `not_in` | `{ "item": "category", "in": ["apparel", "shoes"] }` |
+| `gt`, `gte`, `lt`, `lte` | `{ "item": "qty", "gte": 10 }` |
+| `between` (inclusive) | `{ "ctx": "order_total_cents", "between": [10000, 50000] }` |
+| `present`, `blank` | `{ "ctx": "coupon_code", "present": true }` |
+| `all`, `any`, `not` | `{ "any": [{ ... }, { ... }] }`, `{ "not": { ... } }` |
+| registered operator | `{ "ctx": "customer", "op": "is_vip" }`, optionally with `"arg"` |
+
+```ruby
+black_friday = PriceWaterfall::Steps::Percent.new(
+  :black_friday, 20,
+  condition: { "all" => [{ "item" => "category", "in" => %w[apparel shoes] },
+                         { "ctx" => "customer.group", "not_eq" => "staff" }] }
+)
+black_friday.call(1000, { category: "shoes" }, { customer: { group: "retail" } }) # => [800, "-200 (20%)"]
+black_friday.call(1000, { category: "shoes" }, { customer: { group: "staff" } })  # => [1000, "skipped (condition)"]
+```
+
+- **No type guessing.** Values are compared as they are: `"10"` is not `10`, and a comparison that
+  can't be made (`nil >= 10`, `"12" >= 10`, or an object whose `==` raises) is false, never an
+  error.
+- **Ordering compares numbers or Times only.** `gt`, `gte`, `lt`, `lte` and `between` never order
+  Strings, so `"9"` is not greater than `"10"`. A literal operand of these operators must be a
+  number or a `Time`. A String is read as a number (`"gte": "10"` from a form) or, when it starts
+  like a date, as a time with a zone (`"lt": "2026-01-01T00:00:00Z"`, same rules as
+  [time windows](#time-windows)). Anything else (`"gte": "ten"`, `nil`, or a `Date`, which YAML
+  gives for `2026-01-01`) is rejected when the step is built. The value it is compared with must then be a
+  number or a `Time`; a String time in the context is never converted. `eq` keeps Strings as they
+  are, so `"eq": "10"` does not match `10` even though `"gte": "10"` and `"lte": "10"` together do.
+- **`between` bounds must be in order** (`[low, high]`) when both are written in the config.
+- **`in` / `not_in` take an Array or a Set**, written in the config or read from the context. A
+  missing list counts as empty, so `not_in` a missing
+  exclusion list is true, the same as `not` with `in`.
+- **Operands can be values too:** `{ "item": "qty", "gte": { "ctx": "min_qty" } }`.
+- **Registered operators** are callables `(value, arg)` passed in `operators:`, such as
+  `{ is_vip: ->(customer, _arg) { customer[:vip] } }`.
+- **Conditions nest at most 32 levels deep** (`all`, `any`, `not`).
+- **Mistakes are caught when the step is built**, with where they are:
+
+```ruby
+PriceWaterfall::Steps::Percent.new(:promo, 10, condition: { all: [{ ctx: "channel", equals: "b2b" }] })
+# raises PriceWaterfall::ConfigurationError
+# step :promo: condition.all[0]: unknown key "equals" (expected one of: item, ctx, key, source, eq, ...)
+```
+
+## Time windows
+
+Any step except `Base` can be limited in time with `starts_at:` (inclusive) and `ends_at:`
+(exclusive), as a `Time` or an ISO-8601 String **with a zone** (`Z`, `+05:30`, `+0530` or `+05`), so
+"midnight" means the same moment on every server. A date alone (`"2026-11-27"`), a `DateTime` or
+a date that doesn't exist (`"2026-02-30T00:00:00Z"`) is rejected. Outside the window the step is skipped:
+
+```ruby
+sale = PriceWaterfall::Steps::Percent.new(:black_friday, 20,
+                                          starts_at: "2026-11-27T00:00:00Z", ends_at: "2026-12-01T00:00:00Z")
+sale.call(1000, {}, { now: Time.utc(2026, 11, 28) }) # => [800, "-200 (20%)"]
+sale.call(1000, {}, { now: Time.utc(2026, 11, 1) })  # => [1000, "skipped (not active: starts 2026-11-27T00:00:00Z)"]
+sale.call(1000, {}, { now: Time.utc(2026, 12, 1) })  # => [1000, "skipped (expired 2026-12-01T00:00:00Z)"]
+```
+
+"Now" is `ctx[:now]` (or `ctx["now"]`) when the context is a Hash that has it, so a preview or a
+test can price "as of" any moment. It must be a `Time`: a String raises `InvalidAmount`, so a
+customer can't move the clock through request data. Parse it yourself for a preview
+(`now: Time.iso8601(params[:as_of])`, after checking the user may preview). A context that isn't a
+Hash is never read for "now".
+Otherwise it comes from `clock:` (a callable with no arguments), which defaults to `Time.now`.
+`clock:` is checked even on a step without a window.
 
 ## Development
 

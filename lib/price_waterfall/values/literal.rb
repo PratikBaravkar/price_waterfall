@@ -5,6 +5,8 @@ module PriceWaterfall
   module Values
     # A fixed value written straight into the pipeline (+percent :promo, 10+ or +"value": 10+).
     class Literal
+      include Builtin
+
       # @return [Object] the value returned on every call
       attr_reader :value
 
