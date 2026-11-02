@@ -4,7 +4,7 @@ module PriceWaterfall
   module Conditions
     # True when the condition is not: +{ not: {...} }+.
     class Negation
-      include Builtin
+      include Compiled
 
       # @return [#call]
       attr_reader :condition

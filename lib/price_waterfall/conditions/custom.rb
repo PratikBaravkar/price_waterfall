@@ -5,7 +5,7 @@ module PriceWaterfall
     # A test registered in Ruby and named in data: +{ ctx: "customer", op: "is_vip" }+, optionally
     # with +arg:+. Operators are passed in as a Hash of name => callable +(value, arg)+.
     class Custom
-      include Builtin
+      include Compiled
 
       # @return [#call] resolver for the value being tested
       attr_reader :value

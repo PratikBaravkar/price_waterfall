@@ -35,6 +35,16 @@ RSpec.describe PriceWaterfall::Steps::Step do
       expect { step_class.new("") }.to raise_error(PriceWaterfall::ConfigurationError, /got ""/)
     end
 
+    it "rejects one of the gem's value resolvers as a condition" do
+      expect { step_class.new(:promo, condition: PriceWaterfall::Values::List.new([])) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :promo: condition: must be a callable/)
+    end
+
+    it "accepts a compiled condition" do
+      compiled = PriceWaterfall::Conditions::Compiler.compile({ ctx: "vip", eq: true }, at: "condition")
+      expect(step_class.new(:promo, condition: compiled).condition).to equal(compiled)
+    end
+
     it "rejects a condition callable that does not take (item, ctx)" do
       expect { step_class.new(:promo, condition: ->(item) { item }) }
         .to raise_error(PriceWaterfall::ConfigurationError,

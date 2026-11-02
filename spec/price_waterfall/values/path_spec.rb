@@ -70,8 +70,22 @@ RSpec.describe PriceWaterfall::Values::Path do
     expect(ran).to be(false)
   end
 
-  it "gives nil when the context is not a Hash" do
+  it "gives nil when the context is nil" do
     expect(path(:ctx, "tier").call({}, nil)).to be_nil
+  end
+
+  it "raises when the context is not a Hash, which is a caller mistake" do
+    expect { path(:ctx, "customer.tier").call({}, Struct.new(:customer).new({})) }
+      .to raise_error(PriceWaterfall::InvalidAmount,
+                      /\Actx must be a Hash to read "customer\.tier", got .* \(pass a Hash, e\.g\. params\.to_h/)
+  end
+
+  it "raises when the item is not a Hash" do
+    expect { path(:item, "qty").call([1], {}) }.to raise_error(PriceWaterfall::InvalidAmount, /\Aitem must be a Hash/)
+  end
+
+  it "rejects a path with an invalid encoding" do
+    expect { path(:item, "q\xFF") }.to raise_error(PriceWaterfall::ConfigurationError, /path must be a dotted String/)
   end
 
   context "with a lookup key" do
@@ -87,6 +101,25 @@ RSpec.describe PriceWaterfall::Values::Path do
 
     it "tries a Symbol key as a String too" do
       expect(price_list.call({ sku: :TEE1 }, { price_list: { "TEE1" => 4000 } })).to eq(4000)
+    end
+
+    it "finds nothing for a key with an invalid encoding instead of raising" do
+      expect(price_list.call({ sku: "\xFF" }, { price_list: { TEE1: 4000 } })).to be_nil
+    end
+
+    it "finds a key with an invalid encoding stored as it is" do
+      expect(price_list.call({ sku: "\xFF" }, { price_list: { "\xFF" => 1 } })).to eq(1)
+    end
+
+    it "tries an Integer key as a String and a Symbol too" do
+      rates = path(:ctx, "rates", key: PriceWaterfall::Resolver.build({ item: "sku" }))
+      expect([rates.call({ sku: 5 }, { rates: { "5": 400 } }), rates.call({ sku: 5 }, { rates: { "5" => 300 } })])
+        .to eq([400, 300])
+    end
+
+    it "looks up any other key only as it is" do
+      expect(path(:ctx, "rates", key: PriceWaterfall::Values::Literal.new(1.5)).call({}, { rates: { 1.5 => 2 } }))
+        .to eq(2)
     end
 
     it "looks up a literal key" do

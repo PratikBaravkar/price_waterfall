@@ -92,16 +92,14 @@ module PriceWaterfall
     def configured_time(value, label)
       parse_time(value)
     rescue ArgumentError
-      raise ConfigurationError, "#{label} must be a Time or an ISO-8601 String with a zone " \
-                                "and a real date (e.g. \"2026-11-27T00:00:00Z\"; a date alone or a DateTime is " \
-                                "not accepted), " \
-                                "got #{value.inspect}"
+      raise ConfigurationError, "#{label} must be a Time or #{Timestamp::FORMAT}; a date alone or a DateTime " \
+                                "is not accepted, got #{value.inspect}"
     end
 
     def runtime_time(value, label)
       parse_time(value)
     rescue ArgumentError
-      raise InvalidAmount, "#{label} must be a Time or an ISO-8601 String with a zone, got #{value.inspect}"
+      raise InvalidAmount, "#{label} must be a Time or #{Timestamp::FORMAT}, got #{value.inspect}"
     end
 
     # @raise [ArgumentError] if +value+ is not a Time or a valid ISO-8601 String with a zone

@@ -127,16 +127,19 @@ module PriceWaterfall
 
       # Only callables, data conditions and booleans are accepted, so a typo such as
       # +condition: :premium?+ or +condition: "false"+ fails at build time instead of being truthy
-      # for everyone.
+      # for everyone. The gem's value resolvers are callables but not conditions, so they are
+      # rejected too; compiled conditions are accepted.
       def build_condition(value, label, operators)
         return nil if value.nil?
         return Values::Literal.new(value) if [true, false].include?(value)
         return Conditions::Compiler.compile(value, at: label, sources:, operators:) if value.is_a?(Hash)
-        return callable_condition(value, label) if value.respond_to?(:call) && !value.is_a?(Values::Literal)
+        return callable_condition(value, label) if value.respond_to?(:call) && condition?(value)
 
         raise ConfigurationError, "#{label}: must be a callable (item, ctx), a condition Hash, true or false, " \
                                   "got #{value.inspect}"
       end
+
+      def condition?(value) = !value.is_a?(Builtin) || value.is_a?(Conditions::Compiled)
 
       def callable_condition(value, label)
         Resolver.build(value)

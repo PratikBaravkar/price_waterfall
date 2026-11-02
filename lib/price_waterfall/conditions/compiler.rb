@@ -128,9 +128,19 @@ module PriceWaterfall
       def list(operator, data, at, sources, size:)
         return Resolver.build(data, sources:, at:) if data.is_a?(Hash)
 
-        entries = listed(data, at, size)
-        Values::List.new(entries.each_with_index.map { |value, i| entry(operator, value, "#{at}[#{i}]", sources) })
+        entries = listed(data, at, size).each_with_index.map do |value, index|
+          entry(operator, value, "#{at}[#{index}]", sources)
+        end
+        return Values::List.new(entries) unless size.nil? && strings?(entries)
+
+        Values::Literal.new(Set.new(entries.map(&:value)).freeze)
       end
+
+      # @api private
+      # A literal list of Strings (SKUs, categories) is built once as a Set, so +in+ is a lookup
+      # rather than a scan. Other values keep +==+ semantics in a list (a Set would not match +10+
+      # with +10.0+).
+      def strings?(entries) = entries.all? { |entry| entry.is_a?(Values::Literal) && entry.value.is_a?(String) }
 
       # @api private
       # +in+ / +not_in+ take an Array or a Set; +between+ takes an Array of +size+.
@@ -169,12 +179,11 @@ module PriceWaterfall
         Timestamp.date_like?(data) ? Timestamp.parse(data) : Number.parse(data, at)
       rescue ArgumentError, InvalidAmount
         hint = %(; a Date has no zone, so write "#{data.strftime("%F")}T00:00:00Z") if data.is_a?(Date)
-        raise ConfigurationError, "#{at}: must be a number or an ISO-8601 time with a zone and a real date, " \
-                                  "got #{data.inspect}#{hint}"
+        raise ConfigurationError, "#{at}: must be a number, a Time or #{Timestamp::FORMAT}, got #{data.inspect}#{hint}"
       end
       private_class_method :compile_at, :compile_group, :compile_list, :compile_test, :tested_value, :single_operator,
                            :operand,
-                           :list, :listed, :range, :entry, :ordered
+                           :list, :strings?, :listed, :range, :entry, :ordered
     end
   end
 end

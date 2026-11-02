@@ -104,12 +104,13 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
     it "rejects a String operand of an ordering operator that is not a number or a time" do
       expect { compile({ item: "qty", gte: "ten" }) }
         .to raise_error(PriceWaterfall::ConfigurationError,
-                        'condition.gte: must be a number or an ISO-8601 time with a zone and a real date, got "ten"')
+                        "condition.gte: must be a number, a Time or an ISO-8601 String with a zone and a real date " \
+                        '(e.g. "2026-11-27T00:00:00Z"), got "ten"')
     end
 
     it "rejects a nil ordering operand, which could never match" do
       expect { compile({ item: "qty", gt: nil }) }
-        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition\.gt: must be a number .* got nil\z/)
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition\.gt: must be a number, a Time .* got nil\z/)
     end
 
     it "rejects a list as an ordering operand" do
@@ -139,6 +140,24 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
       expect(compile({ item: "qty", gte: ->(_item, ctx) { ctx[:min] } }).call({ qty: 5 }, { min: 3 })).to be(true)
     end
 
+    it "builds a literal list of Strings once, as a frozen Set" do
+      operand = compile({ item: "sku", in: %w[A B] }).operand
+      expect(operand.call({}, {})).to eq(Set["A", "B"]).and be_frozen
+    end
+
+    it "matches against a literal list of Strings" do
+      skus = compile({ item: "sku", not_in: %w[A B] })
+      expect([skus.call({ sku: "A" }, {}), skus.call({ sku: "C" }, {})]).to eq([false, true])
+    end
+
+    it "keeps a literal list of numbers as a list, so 10 matches 10.0" do
+      expect(compile({ item: "qty", in: [10] }).call({ qty: 10.0 }, {})).to be(true)
+    end
+
+    it "keeps a list with a value description as a list" do
+      expect(compile({ item: "sku", in: ["A", { ctx: "extra" }] }).call({ sku: "B" }, { extra: "B" })).to be(true)
+    end
+
     it "accepts a literal Set for in:" do
       expect(compile({ item: "category", in: Set["shoes"] }).call({ category: "shoes" }, {})).to be(true)
     end
@@ -161,7 +180,7 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
 
     it "rejects a timestamp operand without a zone" do
       expect { compile({ ctx: "signup_at", lt: "2026-01-01T00:00:00" }) }
-        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition\.lt: must be a number or an ISO-8601 time/)
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition\.lt: must be a number, a Time or an ISO-8601/)
     end
 
     it "rejects a timestamp operand with an impossible date" do

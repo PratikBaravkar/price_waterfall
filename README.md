@@ -120,7 +120,7 @@ Every error is a `PriceWaterfall::Error` and names the step, in the message and 
 | Error | When |
 |---|---|
 | `ConfigurationError` | A step is built with something invalid: a percentage of 150, an unknown rounding mode, a callable taking the wrong arguments, a malformed condition |
-| `InvalidAmount` | A value at run time isn't allowed: a Float price, a negative quantity, a price that would go below 0 with `cap: false`; also any unexpected error in the gem's own code |
+| `InvalidAmount` | A value at run time isn't allowed: a Float price, a negative quantity, a price that would go below 0 with `cap: false`, an item or context that isn't a Hash when a data path reads it; also any unexpected error in the gem's own code |
 | `StepError` | Your code (a callable, block, registered source or operator) raised; the original exception is its `cause`. Paths and conditions described in data are the gem's code, so they never cause a `StepError` |
 
 ```ruby
@@ -151,8 +151,14 @@ contract.call(4599, { sku: "TEE-1" }, { contracts: { "TEE-1" => 3900 } }) # => [
 ```
 
 - Paths only read Hashes, by key: never methods, so a config can't run code. Each segment is tried
-  as a Symbol, then as a String, exactly as written: `"qty "` with a space is rejected. Pass
-  `item.attributes` (or any Hash) for model objects.
+  as a Symbol, then as a String, exactly as written: `"qty "` with a space is rejected.
+- **The item and context must be Hashes** (or `nil`) for data paths. Anything else, such as a
+  Struct or Rails' `ActionController::Parameters`, raises `InvalidAmount` rather than silently
+  reading `nil`: pass `params.to_h` or `record.attributes`. Values nested inside them that aren't
+  Hashes just give `nil`.
+- A lookup `key` is tried as it is, then in its other String / Symbol form, so `"TEE-1"`, `:TEE1`
+  and `5` find `{ TEE1: ... }`, `{ "TEE1" => ... }` and `{ "5": ... }`. A key that can't be
+  read (such as a String with broken encoding) just finds nothing.
 - Anything missing along the path gives `nil`, which skips the step (or means "no override"). A
   Hash's default value is never used, and a lookup `key` that is missing finds nothing. `key`
   lookups nest at most 32 levels deep.
@@ -191,7 +197,8 @@ black_friday.call(1000, { category: "shoes" }, { customer: { group: "staff" } })
 ```
 
 - **No type guessing.** Values are compared as they are: `"10"` is not `10`, and a comparison that
-  can't be made (`nil >= 10`, `"12" >= 10`) is false, never an error.
+  can't be made (`nil >= 10`, `"12" >= 10`, or an object whose `==` raises) is false, never an
+  error.
 - **Ordering compares numbers or Times only.** `gt`, `gte`, `lt`, `lte` and `between` never order
   Strings, so `"9"` is not greater than `"10"`. A literal operand of these operators must be a
   number or a `Time`. A String is read as a number (`"gte": "10"` from a form) or, when it starts
@@ -231,7 +238,8 @@ sale.call(1000, {}, { now: Time.utc(2026, 11, 1) })  # => [1000, "skipped (not a
 sale.call(1000, {}, { now: "2026-12-01T00:00:00Z" }) # => [1000, "skipped (expired 2026-12-01T00:00:00Z)"]
 ```
 
-"Now" is `ctx[:now]` when the context has it, so a preview or a test can price "as of" any moment.
+"Now" is `ctx[:now]` (or `ctx["now"]`) when the context is a Hash that has it, so a preview or a
+test can price "as of" any moment. A context that isn't a Hash is never read for "now".
 Otherwise it comes from `clock:` (a callable with no arguments), which defaults to `Time.now`.
 `clock:` is checked even on a step without a window.
 

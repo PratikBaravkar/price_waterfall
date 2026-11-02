@@ -12,6 +12,9 @@ module PriceWaterfall
     # How a timestamp starts: its date, which {parse} checks was not moved ("2026-02-30" is not March 2).
     DATE = /\A\s*(-?\d+)-(\d\d)-(\d\d)/
 
+    # What a timestamp String must look like, for error messages.
+    FORMAT = 'an ISO-8601 String with a zone and a real date (e.g. "2026-11-27T00:00:00Z")'
+
     module_function
 
     # @param value [Time, String]

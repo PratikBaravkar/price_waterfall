@@ -47,7 +47,9 @@
 - `PriceWaterfall::Resolver` (with `.check_arity!`) and `PriceWaterfall::Values::Literal`.
 - Values described in data, with String or Symbol keys: `{ item: "qty" }`,
   `{ ctx: "customer.group" }`, `{ ctx: "price_list", key: { item: "sku" } }` (`Values::Path`, reads
-  Hashes only, by keys they have, never their default value) and `{ source: "name" }` for a
+  Hashes only, by keys they have, never their default value; the item or context itself must be a
+  Hash or `nil`, otherwise `InvalidAmount`; lookup keys are also tried in their other String /
+  Symbol form, including Integers) and `{ source: "name" }` for a
   callable registered in `sources:` (`Values::Source`). `{ value: ... }` passes a literal, including
   a Hash. Accepted anywhere a step takes a value; unknown keys are rejected.
 - `PriceWaterfall::Registered`: one lookup for registered sources and operators; names must be
@@ -60,10 +62,12 @@
   conversion; impossible comparisons are false. Ordering compares only numbers or Times, and a
   literal ordering operand must be a number or a `Time` (Strings are read as numbers or zoned
   ISO-8601 times; `nil` and `Date` are rejected); literal `between` bounds must be in order;
-  `in` / `not_in` take an Array or a Set, and a missing list is empty. Conditions and `key:`
-  lookups nest at most 32 levels deep. Built-in conditions never raise for odd input; errors from
-  registered sources and operators are `StepError`, while the gem's own code reports
-  `InvalidAmount`. Errors name where they are
+  `in` / `not_in` take an Array or a Set, and a missing list is empty; a literal list of Strings
+  is built once as a frozen Set. Conditions and `key:`
+  lookups nest at most 32 levels deep. Built-in conditions never raise for odd input (a comparison
+  that raises is false); errors from registered sources and operators are `StepError`, while the
+  gem's own code reports `InvalidAmount`. `condition:` rejects the gem's value resolvers but
+  accepts compiled conditions. Errors name where they are
   (`condition.all[0]: unknown key "equals"`), including for callable conditions.
 - Time windows: `starts_at:` / `ends_at:` on every step except `Base` (`TimeWindow`), ISO-8601 with
   a zone or `Time` (`PriceWaterfall::Timestamp`); any other value, such as `false`, and dates that

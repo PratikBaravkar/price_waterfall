@@ -33,6 +33,23 @@ RSpec.describe PriceWaterfall::Conditions::Comparison do
     end
   end
 
+  it "is false for a value whose == raises" do
+    odd = Class.new { def ==(_other) = raise("no") }.new
+    expect(check(:eq, odd, 1)).to be(false)
+  end
+
+  it "is false for present: on a value whose empty? raises" do
+    odd = Class.new { def empty? = raise("no") }.new
+    expect(check(:present, odd, true)).to be(false)
+  end
+
+  it "still raises errors from reading the value" do
+    comparison = described_class.new(PriceWaterfall::Resolver.build({ ctx: "a" }), :eq,
+                                     PriceWaterfall::Values::Literal.new(1))
+    expect { comparison.call({}, Struct.new(:a).new(1)) }
+      .to raise_error(PriceWaterfall::InvalidAmount, /\Actx must be a Hash/)
+  end
+
   it "resolves the value and operand with the item and context" do
     comparison = described_class.new(PriceWaterfall::Resolver.build({ item: "qty" }), :gte,
                                      PriceWaterfall::Resolver.build({ ctx: "min_qty" }))

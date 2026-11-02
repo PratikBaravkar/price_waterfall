@@ -15,7 +15,7 @@ module PriceWaterfall
     # The list for +in+ / +not_in+ is an Array or a Set; a missing (+nil+) list is empty, so
     # +not_in+ a missing exclusion list is true. Any other operand can't be compared, so both are false.
     class Comparison
-      include Builtin
+      include Compiled
 
       # The list a missing +in+ / +not_in+ operand stands for.
       EMPTY = [].freeze
@@ -61,7 +61,7 @@ module PriceWaterfall
       # @param item [Object]
       # @param ctx [Object]
       # @return [Boolean]
-      def call(item, ctx) = @test.call(value.call(item, ctx), operand.call(item, ctx))
+      def call(item, ctx) = test(value.call(item, ctx), operand.call(item, ctx))
 
       # @api private
       # @return [Integer, nil] +left <=> right+ for two real numbers or two Times, otherwise +nil+
@@ -89,6 +89,17 @@ module PriceWaterfall
         return !(value.valid_encoding? ? value.strip : value).empty? if value.is_a?(String)
 
         !(value.respond_to?(:empty?) && value.empty?)
+      end
+
+      private
+
+      # An object from the item or context whose +==+ or +<=>+ raises can't be compared, so the
+      # comparison is false. Errors while reading the value or operand (from a registered source,
+      # or a context that isn't a Hash) are raised before this.
+      def test(value, operand)
+        @test.call(value, operand)
+      rescue StandardError
+        false
       end
     end
   end
