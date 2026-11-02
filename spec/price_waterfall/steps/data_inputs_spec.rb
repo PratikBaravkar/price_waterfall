@@ -48,6 +48,17 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
       expect { step.call(100, {}, {}) }.to raise_error(PriceWaterfall::StepError, "step :p failed: KeyError: nope")
     end
 
+    it "rejects a source name that is not a String or Symbol" do
+      expect { steps::Percent.new(:p, 10, sources: { 1 => ->(_i, _c) {} }) }
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        "step :p: sources: names must be Strings or Symbols, got 1")
+    end
+
+    it "rejects an operator name that is not a String or Symbol in a direct lookup" do
+      expect { PriceWaterfall::Conditions::Custom.new(nil, :a, nil, { nil => ->(_v, _a) {} }, at: "if") }
+        .to raise_error(PriceWaterfall::ConfigurationError, "if: operators: names must be Strings or Symbols, got nil")
+    end
+
     it "rejects sources: registering a name twice" do
       expect { steps::Percent.new(:p, 10, sources: { "a" => ->(_i, _c) {}, a: ->(_i, _c) {} }) }
         .to raise_error(PriceWaterfall::ConfigurationError, 'step :p: sources: "a" is registered more than once')
@@ -164,6 +175,16 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
         .to raise_error(PriceWaterfall::ConfigurationError, 'step :promo: clock must be callable, got "bogus"')
     end
 
+    it "rejects a start date that does not exist instead of moving it" do
+      expect { steps::Percent.new(:promo, 10, starts_at: "2026-02-30T00:00:00Z") }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :promo: starts_at must be .* real date/)
+    end
+
+    it "freezes the skip notes of the time window" do
+      expect(black_friday.call(1000, { category: "shoes" }, shopper.merge(now: Time.utc(2026, 11, 1))).last)
+        .to be_frozen
+    end
+
     it "has no window when no time is given" do
       expect(steps::Percent.new(:promo, 10).window).to be_nil
     end
@@ -176,6 +197,6 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
   it "rejects a time window on base" do
     expect { steps::Base.new(:base, 100, starts_at: "2026-11-27T00:00:00Z") }
       .to raise_error(PriceWaterfall::ConfigurationError,
-                      /base can't take condition:, skip_if:, starts_at: or ends_at:/)
+                      /base can't take starts_at:;/)
   end
 end

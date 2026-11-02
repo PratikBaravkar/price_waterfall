@@ -191,15 +191,19 @@ black_friday.call(1000, { category: "shoes" }, { customer: { group: "staff" } })
 - **No type guessing.** Values are compared as they are: `"10"` is not `10`, and a comparison that
   can't be made (`nil >= 10`, `"12" >= 10`) is false, never an error.
 - **Ordering compares numbers or Times only.** `gt`, `gte`, `lt`, `lte` and `between` never order
-  Strings, so `"9"` is not greater than `"10"`. A String operand of these operators in a config must
-  look like a number and is read as one, so `"gte": "10"` from a form works; anything else
-  (`"gte": "ten"`) is rejected when the step is built. `eq` keeps Strings as they are, so
-  `"eq": "10"` does not match `10` even though `"gte": "10"` and `"lte": "10"` together do.
+  Strings, so `"9"` is not greater than `"10"`. A String operand of these operators in a config is
+  read as a number (`"gte": "10"` from a form) or, when it starts like a date, as a time with a zone
+  (`"lt": "2026-01-01T00:00:00Z"`, same rules as [time windows](#time-windows)); anything else
+  (`"gte": "ten"`) is rejected when the step is built. The value it is compared with must then be a
+  number or a `Time`; a String time in the context is never converted. `eq` keeps Strings as they
+  are, so `"eq": "10"` does not match `10` even though `"gte": "10"` and `"lte": "10"` together do.
+- **`between` bounds must be in order** (`[low, high]`) when both are written in the config.
 - **`in` / `not_in` take an Array or a Set.** A missing list counts as empty, so `not_in` a missing
   exclusion list is true, the same as `not` with `in`.
 - **Operands can be values too:** `{ "item": "qty", "gte": { "ctx": "min_qty" } }`.
 - **Registered operators** are callables `(value, arg)` passed in `operators:`, such as
   `{ is_vip: ->(customer, _arg) { customer[:vip] } }`.
+- **Conditions nest at most 32 levels deep** (`all`, `any`, `not`).
 - **Mistakes are caught when the step is built**, with where they are:
 
 ```ruby
@@ -212,8 +216,8 @@ PriceWaterfall::Steps::Percent.new(:promo, 10, condition: { all: [{ ctx: "channe
 
 Any step except `Base` can be limited in time with `starts_at:` (inclusive) and `ends_at:`
 (exclusive), as a `Time` or an ISO-8601 String **with a zone** (`Z`, `+05:30` or `+0530`), so
-"midnight" means the same moment on every server. A date alone (`"2026-11-27"`) or a `DateTime` is
-rejected. Outside the window the step is skipped:
+"midnight" means the same moment on every server. A date alone (`"2026-11-27"`), a `DateTime` or
+a date that doesn't exist (`"2026-02-30T00:00:00Z"`) is rejected. Outside the window the step is skipped:
 
 ```ruby
 sale = PriceWaterfall::Steps::Percent.new(:black_friday, 20,

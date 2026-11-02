@@ -99,6 +99,19 @@ RSpec.describe PriceWaterfall::TimeWindow do
       expect(window.now_from({ "now" => "2026-11-28T00:00:00Z" })).to eq(Time.utc(2026, 11, 28))
     end
 
+    it "falls back to ctx[\"now\"] when ctx[:now] is nil" do
+      expect(window.now_from({ now: nil, "now" => "2026-11-28T00:00:00Z" })).to eq(Time.utc(2026, 11, 28))
+    end
+
+    it "prefers ctx[:now] when both are set" do
+      expect(window.now_from({ now: Time.utc(2026, 1, 1), "now" => "2026-11-28T00:00:00Z" }))
+        .to eq(Time.utc(2026, 1, 1))
+    end
+
+    it "rejects a now with an impossible date" do
+      expect { window.now_from({ now: "2026-11-31T00:00:00Z" }) }.to raise_error(PriceWaterfall::InvalidAmount)
+    end
+
     it "is nil when the context has no now" do
       expect(window.now_from({})).to be_nil
     end

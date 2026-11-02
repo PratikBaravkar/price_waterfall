@@ -50,17 +50,20 @@
   Hashes only, by keys they have, never their default value) and `{ source: "name" }` for a
   callable registered in `sources:` (`Values::Source`). `{ value: ... }` passes a literal, including
   a Hash. Accepted anywhere a step takes a value; unknown keys are rejected.
-- `PriceWaterfall::Registered`: one lookup for registered sources and operators; a name registered
-  as both a String and a Symbol is rejected.
+- `PriceWaterfall::Registered`: one lookup for registered sources and operators; names must be
+  Strings or Symbols, and a name registered as both a String and a Symbol is rejected. `Base`
+  rejects `operators:` and `clock:` as well as conditions and time windows.
 - Conditions described in data for `condition:` / `skip_if:` (`Conditions::Compiler`): `eq`,
   `not_eq`, `in`, `not_in`, `gt`, `gte`, `lt`, `lte`, `between`, `present`, `blank`, `all`, `any`,
   `not`, and operators registered in `operators:` (`op:` / `arg:`). Values are compared without type
   conversion; impossible comparisons are false. Ordering compares only numbers or Times, and a
-  String ordering operand in a config must be a number. `in` / `not_in` take an Array or a Set,
+  String ordering operand in a config must be a number or a zoned ISO-8601 time; literal `between`
+  bounds must be in order. Conditions nest at most 32 levels deep. `in` / `not_in` take an Array or a Set,
   and a missing list is empty. Errors name where they are
   (`condition.all[0]: unknown key "equals"`), including for callable conditions.
 - Time windows: `starts_at:` / `ends_at:` on every step except `Base` (`TimeWindow`), ISO-8601 with
-  a zone or `Time`; any other value, such as `false`, is rejected. "Now" is `ctx[:now]`, otherwise
+  a zone or `Time` (`PriceWaterfall::Timestamp`); any other value, such as `false`, and dates that
+  don't exist (`2026-02-30`) are rejected. "Now" is `ctx[:now]`, otherwise
   `clock:` (default `Time.now`, checked even without a window). Skip notes
   `skipped (not active: starts ...)` / `skipped (expired ...)`.
 - README sections for steps, value sources, conditions in data and time windows; every README

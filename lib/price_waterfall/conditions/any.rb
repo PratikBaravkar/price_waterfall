@@ -3,16 +3,7 @@
 module PriceWaterfall
   module Conditions
     # True when at least one condition is: +{ any: [{...}, {...}] }+.
-    class Any
-      # @return [Array<#call>]
-      attr_reader :conditions
-
-      # @param conditions [Array<#call>] at least one condition
-      def initialize(conditions)
-        @conditions = conditions.dup.freeze
-        freeze
-      end
-
+    class Any < Group
       # @param item [Object]
       # @param ctx [Object]
       # @return [Boolean]

@@ -13,14 +13,20 @@ module PriceWaterfall
     # - +{ all: [...] }+, +{ any: [...] }+ (non-empty lists), +{ not: {...} }+
     #
     # Operands may be literals or value descriptions (+{ item: "qty", gte: { ctx: "min_qty" } }+).
-    # String operands of ordering operators (+gt+, +gte+, +lt+, +lte+, +between+) must look like
-    # numbers and are read as numbers, so +"gte": "10"+ from a form works; values from the item and
-    # context, and literals given as +{ value: ... }+, are never converted.
+    # String operands of ordering operators (+gt+, +gte+, +lt+, +lte+, +between+) are read as
+    # numbers (+"gte": "10"+ from a form) or, when they start like a date, as times with a zone
+    # (+"lt": "2026-01-01T00:00:00Z"+, parsed like {TimeWindow} timestamps); anything else is
+    # rejected. Values from the item and context, and literals given as +{ value: ... }+, are never
+    # converted, so a time in the context must be a Time to compare with a time operand.
+    #
+    # Conditions nest at most {MAX_DEPTH} levels deep.
     module Compiler
       # Keys that combine other conditions.
       GROUPS = %i[all any not].freeze
       # Operators that order values; their number-looking String operands are read as numbers.
       ORDERING = %i[gt gte lt lte between].freeze
+      # How deeply conditions may nest (+all+ / +any+ / +not+), so a hostile config can't exhaust the stack.
+      MAX_DEPTH = 32
       # Every key a condition may have.
       KEYS = (Resolver::VALUE_KEYS + Comparison::OPERATORS + GROUPS + %i[op arg]).freeze
 
@@ -35,34 +41,40 @@ module PriceWaterfall
       # @example
       #   condition = Compiler.compile({ "item" => "qty", "gte" => 10 }, at: "condition")
       #   condition.call({ qty: 12 }, {})  # => true
-      def compile(data, at:, sources: {}, operators: {})
+      def compile(data, at:, sources: {}, operators: {}) = compile_at(data, at, sources, operators, 0)
+
+      # @api private
+      def compile_at(data, at, sources, operators, depth)
         raise ConfigurationError, "#{at}: must be a Hash, got #{data.inspect}" unless data.is_a?(Hash)
+        raise ConfigurationError, "#{at}: conditions nest more than #{MAX_DEPTH} levels deep" if depth > MAX_DEPTH
 
         keys = Keys.read(data, KEYS, at)
         group = keys.keys & GROUPS
-        return compile_group(group.first, keys, at, sources, operators) unless group.empty?
+        return compile_group(group.first, keys, at, depth + 1, sources:, operators:) unless group.empty?
 
         compile_test(keys, at, sources, operators)
       end
 
       # @api private
-      def compile_group(group, keys, at, sources, operators)
+      def compile_group(group, keys, at, depth, sources:, operators:)
         raise ConfigurationError, "#{at}: #{group} can't be combined with other keys" unless keys.size == 1
 
         inner = keys[group]
-        return Negation.new(compile(inner, at: "#{at}.not", sources:, operators:)) if group == :not
+        return Negation.new(compile_at(inner, "#{at}.not", sources, operators, depth)) if group == :not
 
-        conditions = compile_list(inner, "#{at}.#{group}", sources, operators)
+        conditions = compile_list(inner, "#{at}.#{group}", depth, sources:, operators:)
         (group == :all ? All : Any).new(conditions)
       end
 
       # @api private
-      def compile_list(list, at, sources, operators)
+      def compile_list(list, at, depth, sources:, operators:)
         unless list.is_a?(Array) && !list.empty?
           raise ConfigurationError, "#{at}: must be a non-empty list of conditions, got #{list.inspect}"
         end
 
-        list.each_with_index.map { |condition, index| compile(condition, at: "#{at}[#{index}]", sources:, operators:) }
+        list.each_with_index.map do |condition, index|
+          compile_at(condition, "#{at}[#{index}]", sources, operators, depth)
+        end
       end
 
       # @api private
@@ -97,7 +109,7 @@ module PriceWaterfall
 
           Values::Literal.new(true)
         when :in, :not_in then list(operator, data, at, sources, size: nil)
-        when :between then list(operator, data, at, sources, size: 2)
+        when :between then range(list(operator, data, at, sources, size: 2), data, at)
         else entry(operator, data, at, sources)
         end
       end
@@ -113,17 +125,34 @@ module PriceWaterfall
       end
 
       # @api private
-      # Ordering only compares numbers or Times, so a String operand that isn't a number could
-      # never match: it is a mistake in the config.
+      # A +between+ whose bounds are both literals must have them in order, or it could never match.
+      def range(bounds, data, at)
+        low, high = bounds.is_a?(Values::List) ? bounds.entries : []
+        return bounds unless low.is_a?(Values::Literal) && high.is_a?(Values::Literal)
+        return bounds if Comparison.order(low.value, high.value)&.<=(0)
+
+        raise ConfigurationError, "#{at}: must be [low, high], two numbers or two times with low <= high, " \
+                                  "got #{data.inspect}"
+      end
+
+      # @api private
+      # Ordering only compares numbers or Times, so a String operand that is neither could never
+      # match: it is a mistake in the config.
       def entry(operator, data, at, sources)
         return Resolver.build(data, sources:, at:) unless ORDERING.include?(operator) && data.is_a?(String)
-        unless data.valid_encoding? && data.strip.match?(Number::PATTERN)
-          raise ConfigurationError, "#{at}: must be a number, got #{data.inspect}"
-        end
 
-        Values::Literal.new(Number.parse(data, at))
+        Values::Literal.new(ordered(data, at))
       end
-      private_class_method :compile_group, :compile_list, :compile_test, :single_operator, :operand, :list, :entry
+
+      # @api private
+      def ordered(data, at)
+        Timestamp.date_like?(data) ? Timestamp.parse(data) : Number.parse(data, at)
+      rescue ArgumentError, InvalidAmount
+        raise ConfigurationError, "#{at}: must be a number or an ISO-8601 time with a zone and a real date, " \
+                                  "got #{data.inspect}"
+      end
+      private_class_method :compile_at, :compile_group, :compile_list, :compile_test, :single_operator, :operand,
+                           :list, :range, :entry, :ordered
     end
   end
 end

@@ -7,22 +7,35 @@ module PriceWaterfall
   module Registered
     module_function
 
-    # Checks a Hash of registered callables as a whole: it must be a Hash, and no name may be
-    # registered twice as a String and a Symbol (+"vip"+ and +:vip+).
+    # Checks a Hash of registered callables as a whole: it must be a Hash, its names Strings or
+    # Symbols, and no name may be registered twice as a String and a Symbol (+"vip"+ and +:vip+).
     #
     # @param callables [Object] what was passed in
     # @param label [String] what it is, for error messages (+"sources"+, +"operators"+)
     # @return [Hash] a frozen copy
-    # @raise [ConfigurationError] if it is not a Hash, or a name is registered twice
-    def table(callables, label)
+    # @raise [ConfigurationError] if it is not a Hash, a name is not a String or Symbol, or a name
+    #   is registered twice
+    def table(callables, label) = check!(callables, label).dup.freeze
+
+    # @api private
+    # Steps pass tables already checked by {table}; checking again is cheap, and keeps {find} safe
+    # for {Values::Source} and {Conditions::Custom} built directly.
+    def check!(callables, label)
       unless callables.is_a?(Hash)
         raise ConfigurationError, "#{label}: must be a Hash of name => callable, got #{callables.inspect}"
       end
 
-      callables.keys.group_by(&:to_s).each do |name, keys|
+      callables.keys.group_by { |name| name_of(name, label) }.each do |name, keys|
         raise ConfigurationError, "#{label}: #{name.inspect} is registered more than once" if keys.size > 1
       end
-      callables.dup.freeze
+      callables
+    end
+
+    # @api private
+    def name_of(name, label)
+      return name.to_s if name.is_a?(String) || name.is_a?(Symbol)
+
+      raise ConfigurationError, "#{label}: names must be Strings or Symbols, got #{name.inspect}"
     end
 
     # Finds a registered callable by name and checks it can be called with +signature+.
@@ -44,7 +57,7 @@ module PriceWaterfall
         raise ConfigurationError, "#{at}: #{key} must be a name, got #{name.inspect}"
       end
 
-      registered, callable = lookup(name, table(callables, "#{at}: #{kind}s"), kind, at)
+      registered, callable = lookup(name, check!(callables, "#{at}: #{kind}s"), kind, at)
       label = "#{at}: #{kind} #{registered.to_s.inspect}"
       raise ConfigurationError, "#{label} is not callable, got #{callable.inspect}" unless callable.respond_to?(:call)
 
@@ -65,6 +78,6 @@ module PriceWaterfall
     rescue ConfigurationError => e
       raise ConfigurationError, "#{label}: #{e.message}"
     end
-    private_class_method :lookup, :check_arity
+    private_class_method :check!, :name_of, :lookup, :check_arity
   end
 end

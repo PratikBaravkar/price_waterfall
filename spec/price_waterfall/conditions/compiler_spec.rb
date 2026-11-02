@@ -100,9 +100,60 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
       expect(compile({ ctx: "total", between: %w[100 200] }).call({}, { total: 150 })).to be(true)
     end
 
-    it "rejects a String operand of an ordering operator that is not a number" do
+    it "rejects a String operand of an ordering operator that is not a number or a time" do
       expect { compile({ item: "qty", gte: "ten" }) }
-        .to raise_error(PriceWaterfall::ConfigurationError, 'condition.gte: must be a number, got "ten"')
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        'condition.gte: must be a number or an ISO-8601 time with a zone and a real date, got "ten"')
+    end
+
+    it "reads a zoned timestamp operand of an ordering operator as a Time" do
+      signed_up_early = compile({ ctx: "signup_at", lt: "2026-01-01T00:00:00Z" })
+      expect([signed_up_early.call({}, { signup_at: Time.utc(2025, 6) }),
+              signed_up_early.call({}, { signup_at: Time.utc(2026, 6) })]).to eq([true, false])
+    end
+
+    it "never converts a String time in the context" do
+      expect(compile({ ctx: "signup_at", lt: "2026-01-01T00:00:00Z" }).call({}, { signup_at: "2025-06-01T00:00:00Z" }))
+        .to be(false)
+    end
+
+    it "rejects a timestamp operand without a zone" do
+      expect { compile({ ctx: "signup_at", lt: "2026-01-01T00:00:00" }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition\.lt: must be a number or an ISO-8601 time/)
+    end
+
+    it "rejects a timestamp operand with an impossible date" do
+      expect { compile({ ctx: "signup_at", gte: "2026-02-30T00:00:00Z" }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition\.gte: .* real date/)
+    end
+
+    it "compares between two timestamps" do
+      expect(compile({ ctx: "at", between: %w[2026-01-01T00:00:00Z 2026-12-31T00:00:00Z] })
+               .call({}, { at: Time.utc(2026, 6) })).to be(true)
+    end
+
+    it "rejects a between: with its bounds reversed" do
+      expect { compile({ ctx: "total", between: [100, 10] }) }
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        "condition.between: must be [low, high], two numbers or two times with low <= high, " \
+                        "got [100, 10]")
+    end
+
+    it "rejects a between: mixing a number and a time" do
+      expect { compile({ ctx: "total", between: [1, "2026-01-01T00:00:00Z"] }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition\.between: must be \[low, high\]/)
+    end
+
+    it "accepts equal between: bounds" do
+      expect(compile({ ctx: "total", between: [10, 10] }).call({}, { total: 10 })).to be(true)
+    end
+
+    it "checks between: bounds only when both are literals" do
+      expect(compile({ ctx: "total", between: [100, { ctx: "max" }] }).call({}, { total: 150, max: 200 })).to be(true)
+    end
+
+    it "accepts a between: described by one value" do
+      expect(compile({ ctx: "total", between: { ctx: "range" } }).call({}, { total: 5, range: [1, 9] })).to be(true)
     end
 
     it "names the position of a bad String inside between:" do
@@ -161,6 +212,24 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
 
     it "compiles not:" do
       expect(compile({ not: { ctx: "channel", eq: "b2b" } }).call({}, { channel: "b2b" })).to be(false)
+    end
+  end
+
+  describe "nesting" do
+    def nested(levels) = (1..levels).reduce({ ctx: "a", eq: 1 }) { |inner, _| { not: inner } }
+
+    it "allows conditions nested #{PriceWaterfall::Conditions::Compiler::MAX_DEPTH} levels deep" do
+      expect(compile(nested(PriceWaterfall::Conditions::Compiler::MAX_DEPTH)).call({}, { a: 1 })).to be(true)
+    end
+
+    it "rejects deeper nesting as a configuration error instead of exhausting the stack" do
+      expect { compile(nested(20_000)) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /conditions nest more than 32 levels deep/)
+    end
+
+    it "counts all: and any: levels too" do
+      deep = (1..40).reduce({ ctx: "a", eq: 1 }) { |inner, _| { all: [{ any: [inner] }] } }
+      expect { compile(deep) }.to raise_error(PriceWaterfall::ConfigurationError, /nest more than 32/)
     end
   end
 

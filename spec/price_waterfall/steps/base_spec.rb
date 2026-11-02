@@ -15,7 +15,16 @@ RSpec.describe PriceWaterfall::Steps::Base do
   it "rejects condition:, as a pipeline always needs a starting price" do
     expect { described_class.new(:base, 4599, condition: false) }
       .to raise_error(PriceWaterfall::ConfigurationError,
-                      /\Astep :base: base can't take condition:, skip_if:, starts_at: or ends_at:/)
+                      "step :base: base can't take condition:; a pipeline always needs a starting price")
+  end
+
+  it "rejects operators: and clock:, which it would never use" do
+    expect { described_class.new(:base, 4599, operators: { x: 1 }, clock: -> { Time.now }) }
+      .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :base: base can't take clock:, operators:;/)
+  end
+
+  it "accepts nil for the settings it doesn't use" do
+    expect(described_class.new(:base, 4599, condition: nil, clock: nil).call(0, {}, {})).to eq([4599, "base"])
   end
 
   it "rejects skip_if:" do
