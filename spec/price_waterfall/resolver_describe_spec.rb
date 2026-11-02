@@ -25,6 +25,23 @@ RSpec.describe PriceWaterfall::Resolver do
         .to raise_error(PriceWaterfall::ConfigurationError, /needs exactly one of item, ctx, source or value/)
     end
 
+    it "allows key: lookups nested #{PriceWaterfall::Resolver::MAX_DEPTH} levels deep" do
+      deep = (1..PriceWaterfall::Resolver::MAX_DEPTH).reduce({ item: "sku" }) { |inner, _| { ctx: "map", key: inner } }
+      expect(described_class.build(deep).call({ sku: "A" }, { map: { "A" => "A" } })).to eq("A")
+    end
+
+    it "rejects deeper key: nesting as a configuration error instead of exhausting the stack" do
+      deep = (1..20_000).reduce({ item: "sku" }) { |inner, _| { ctx: "map", key: inner } }
+      expect { described_class.build(deep) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Avalue(\.key){33}: key: lookups nest more than 32/)
+    end
+
+    it "rejects a key: that refers to itself" do
+      cyclic = { ctx: "map" }
+      cyclic[:key] = cyclic
+      expect { described_class.build(cyclic) }.to raise_error(PriceWaterfall::ConfigurationError, /nest more than 32/)
+    end
+
     it "takes a Hash literally under value:" do
       expect(described_class.build({ "value" => { min: 1, max: 5 } }).call({}, {})).to eq({ min: 1, max: 5 })
     end

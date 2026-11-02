@@ -11,6 +11,8 @@ module PriceWaterfall
     # Hash along the way, gives +nil+, which steps treat as "skip" / "no override". A Hash's default
     # value is never used, and a lookup key that resolves to +nil+ finds nothing.
     class Path
+      include Builtin
+
       # @return [Symbol] +:item+ or +:ctx+
       attr_reader :root
       # @return [Array<String>] the path's segments
@@ -55,12 +57,15 @@ module PriceWaterfall
         data.key?(second) ? data[second] : nil
       end
 
+      # A segment is matched exactly, so one with spaces around it could never be found.
+      def segment?(segment) = !segment.strip.empty? && segment.strip == segment
+
       def parse(path, at)
         segments = path.is_a?(String) || path.is_a?(Symbol) ? path.to_s.split(".", -1) : []
-        return segments.map(&:freeze).freeze unless segments.empty? || segments.any? { |s| s.strip.empty? }
+        return segments.map(&:freeze).freeze if !segments.empty? && segments.all? { |s| segment?(s) }
 
         raise ConfigurationError, "#{at}: #{root} path must be a dotted String such as \"customer.group\", " \
-                                  "got #{path.inspect}"
+                                  "without blank segments or spaces around them, got #{path.inspect}"
       end
     end
   end

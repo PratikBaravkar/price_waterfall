@@ -6,6 +6,8 @@ module PriceWaterfall
   module Resolver
     # Keys of a value description: +item:+ or +ctx:+ (with optional +key:+), +source:+ or +value:+.
     VALUE_KEYS = %i[item ctx key source value].freeze
+    # How deeply descriptions may nest through +key:+, so a deep or cyclic config can't exhaust the stack.
+    MAX_DEPTH = 32
 
     module_function
 
@@ -20,13 +22,7 @@ module PriceWaterfall
     #   Resolver.build(->(item, _ctx) { item[:qty] })  # => the lambda
     #   Resolver.build(10).call(item, ctx)             # => 10
     #   Resolver.build({ "item" => "qty" }).call({ qty: 3 }, {})  # => 3
-    def build(input, sources: {}, at: "value")
-      return describe(input, sources:, at:) if input.is_a?(Hash)
-      return Values::Literal.new(input) unless input.respond_to?(:call)
-
-      check_arity!(input, 2, "(item, ctx)")
-      input
-    end
+    def build(input, sources: {}, at: "value") = build_at(input, sources, at, 0)
 
     # Builds a resolver from a value description, with String or Symbol keys:
     #
@@ -41,8 +37,23 @@ module PriceWaterfall
     # @param sources [Hash{Symbol, String => #call}] registered value sources
     # @param at [String] where the description is, for error messages
     # @return [Values::Path, Values::Source, Values::Literal]
-    # @raise [ConfigurationError] if the description is malformed, naming where
-    def describe(data, sources: {}, at: "value")
+    # @raise [ConfigurationError] if the description is malformed or +key:+ nests more than
+    #   {MAX_DEPTH} levels deep, naming where
+    def describe(data, sources: {}, at: "value") = describe_at(data, sources, at, 0)
+
+    # @api private
+    def build_at(input, sources, at, depth)
+      return describe_at(input, sources, at, depth) if input.is_a?(Hash)
+      return Values::Literal.new(input) unless input.respond_to?(:call)
+
+      check_arity!(input, 2, "(item, ctx)")
+      input
+    end
+
+    # @api private
+    def describe_at(data, sources, at, depth)
+      raise ConfigurationError, "#{at}: key: lookups nest more than #{MAX_DEPTH} levels deep" if depth > MAX_DEPTH
+
       keys = Keys.read(data, VALUE_KEYS, at)
       roots = keys.keys - [:key]
       unless roots.size == 1
@@ -50,9 +61,9 @@ module PriceWaterfall
       end
 
       root = roots.first
-      return Values::Path.new(root, keys[root], key: lookup_key(keys, sources, at), at:) if %i[item ctx].include?(root)
+      return unkeyed(root, keys, sources, at) unless %i[item ctx].include?(root)
 
-      unkeyed(root, keys, sources, at)
+      Values::Path.new(root, keys[root], key: lookup_key(keys, sources, at, depth), at:)
     end
 
     # Checks that a callable can be called with +count+ arguments. Procs from blocks accept any
@@ -73,15 +84,15 @@ module PriceWaterfall
     end
 
     # @api private
+    def lookup_key(keys, sources, at, depth)
+      keys.key?(:key) ? build_at(keys[:key], sources, "#{at}.key", depth + 1) : nil
+    end
+
+    # @api private
     def unkeyed(root, keys, sources, at)
       raise ConfigurationError, "#{at}: key only works with item or ctx" if keys.key?(:key)
 
       root == :value ? Values::Literal.new(keys[:value]) : Values::Source.new(keys[:source], sources, at:)
-    end
-
-    # @api private
-    def lookup_key(keys, sources, at)
-      keys.key?(:key) ? build(keys[:key], sources:, at: "#{at}.key") : nil
     end
 
     # @api private
@@ -117,6 +128,6 @@ module PriceWaterfall
              end
       types.include?(:keyreq) ? "#{text} and required keywords" : text
     end
-    private_class_method :unkeyed, :lookup_key, :parameters_of, :accepts?, :describe_arity
+    private_class_method :build_at, :describe_at, :lookup_key, :unkeyed, :parameters_of, :accepts?, :describe_arity
   end
 end

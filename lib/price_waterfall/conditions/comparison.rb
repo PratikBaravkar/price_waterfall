@@ -15,6 +15,8 @@ module PriceWaterfall
     # The list for +in+ / +not_in+ is an Array or a Set; a missing (+nil+) list is empty, so
     # +not_in+ a missing exclusion list is true. Any other operand can't be compared, so both are false.
     class Comparison
+      include Builtin
+
       # The list a missing +in+ / +not_in+ operand stands for.
       EMPTY = [].freeze
 
@@ -80,10 +82,11 @@ module PriceWaterfall
       end
 
       # @api private
-      # @return [Boolean] false for +nil+, +false+, and empty or whitespace-only values
+      # @return [Boolean] false for +nil+, +false+, and empty or whitespace-only values (a String
+      #   with an invalid encoding is only checked for emptiness)
       def self.present?(value)
         return false if value.nil? || value == false
-        return !value.strip.empty? if value.is_a?(String)
+        return !(value.valid_encoding? ? value.strip : value).empty? if value.is_a?(String)
 
         !(value.respond_to?(:empty?) && value.empty?)
       end

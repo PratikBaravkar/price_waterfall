@@ -71,6 +71,20 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
       expect(step.call(1000, { qty: 3 }, {})).to eq([900, "-100 (10%)"])
     end
 
+    it "reports a bug in the gem's own resolvers as InvalidAmount, not as user code" do
+      broken = Class.new(PriceWaterfall::Values::Path) { def call(_item, _ctx) = raise(ArgumentError, "bug") }
+      step = steps::Percent.new(:p, broken.new(:item, "rate"))
+      expect { step.call(100, {}, {}) }.to raise_error(PriceWaterfall::InvalidAmount, "step :p: ArgumentError: bug")
+    end
+
+    it "blames a source used as a lookup key on user code, keeping its exception as the cause" do
+      step = steps::Percent.new(:p, { ctx: "rates", key: { source: "boom" } },
+                                sources: { boom: ->(_item, _ctx) { raise KeyError, "nope" } })
+      expect { step.call(100, {}, {}) }
+        .to raise_error(an_instance_of(PriceWaterfall::StepError)
+          .and(having_attributes(message: "step :p failed: KeyError: nope", cause: an_instance_of(KeyError))))
+    end
+
     it "rejects sources: that are not a Hash" do
       expect { steps::Percent.new(:p, 10, sources: [1]) }
         .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :p: sources: must be a Hash of name => callable/)
@@ -114,6 +128,19 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
     it "names the step and the condition's position in errors" do
       expect { steps::Percent.new(:promo, 10, condition: { all: [{ ctx: "channel", equals: "b2b" }] }) }
         .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :promo: condition\.all\[0\]: unknown key "equals"/)
+    end
+
+    it "is false rather than raising for a coupon code with an invalid encoding" do
+      step = steps::Percent.new(:coupon, 10, condition: { ctx: "coupon", blank: true })
+      expect(step.call(1000, {}, { coupon: "\xFF" })).to eq([1000, "skipped (condition)"])
+    end
+
+    it "blames a registered operator that raises on user code" do
+      step = steps::Percent.new(:vip, 5, condition: { ctx: "customer", op: "is_vip" },
+                                         operators: { is_vip: ->(_customer, _arg) { raise "down" } })
+      failed = having_attributes(message: "step :vip failed: RuntimeError: down",
+                                 cause: having_attributes(message: "down"))
+      expect { step.call(1000, {}, {}) }.to raise_error(an_instance_of(PriceWaterfall::StepError).and(failed))
     end
 
     it "uses registered operators" do

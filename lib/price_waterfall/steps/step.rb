@@ -164,12 +164,9 @@ module PriceWaterfall
         raise NotImplementedError, "#{self.class} must implement #apply"
       end
 
-      # Calls user code, wrapping anything it raises in StepError naming this step.
-      def invoke(callable, *)
-        callable.call(*)
-      rescue StandardError => e
-        raise StepError.new("step #{name.inspect} failed: #{e.class}: #{e.message}", step: name)
-      end
+      # Calls a resolver, condition or clock; see {UserCode.invoke}. An error from the gem's own code
+      # is left for {#call} to report as InvalidAmount.
+      def invoke(callable, *) = UserCode.invoke(callable, name, *)
 
       # Runs build-time checks, reporting any problem as a ConfigurationError naming the step.
       def configure

@@ -27,7 +27,7 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
     it "rejects an operator with no value" do
       expect { compile({ gte: 10 }) }
         .to raise_error(PriceWaterfall::ConfigurationError,
-                        /\Acondition: needs exactly one of item, ctx, source or value/)
+                        "condition: needs exactly one of item, ctx, source or value to test, got #{{ gte: 10 }.inspect}")
     end
 
     it "rejects arg: without op:" do
@@ -104,6 +104,47 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
       expect { compile({ item: "qty", gte: "ten" }) }
         .to raise_error(PriceWaterfall::ConfigurationError,
                         'condition.gte: must be a number or an ISO-8601 time with a zone and a real date, got "ten"')
+    end
+
+    it "rejects a nil ordering operand, which could never match" do
+      expect { compile({ item: "qty", gt: nil }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition\.gt: must be a number .* got nil\z/)
+    end
+
+    it "rejects a list as an ordering operand" do
+      expect { compile({ item: "qty", gt: [1] }) }.to raise_error(PriceWaterfall::ConfigurationError, /got \[1\]/)
+    end
+
+    it "rejects a Date, as YAML loads it, suggesting the zoned form" do
+      expect { compile({ ctx: "signup_at", lt: Date.new(2026, 1, 1) }) }
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        /got #<Date: 2026-01-01 .*>; a Date has no zone, so write "2026-01-01T00:00:00Z"\z/)
+    end
+
+    it "rejects a Date inside between:" do
+      expect { compile({ ctx: "at", between: [Date.new(2026, 1, 1), "2026-02-01T00:00:00Z"] }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition\.between\[0\]: .* a Date has no zone/)
+    end
+
+    it "accepts a Time operand" do
+      expect(compile({ ctx: "at", lt: Time.utc(2026) }).call({}, { at: Time.utc(2025) })).to be(true)
+    end
+
+    it "reads a Float operand exactly" do
+      expect(compile({ item: "weight", lte: 0.1 }).call({ weight: Rational(1, 10) }, {})).to be(true)
+    end
+
+    it "accepts a callable operand" do
+      expect(compile({ item: "qty", gte: ->(_item, ctx) { ctx[:min] } }).call({ qty: 5 }, { min: 3 })).to be(true)
+    end
+
+    it "accepts a literal Set for in:" do
+      expect(compile({ item: "category", in: Set["shoes"] }).call({ category: "shoes" }, {})).to be(true)
+    end
+
+    it "keeps between: to a list of two" do
+      expect { compile({ ctx: "total", between: Set[1, 2] }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition\.between: must be a list of 2 values/)
     end
 
     it "reads a zoned timestamp operand of an ordering operator as a Time" do

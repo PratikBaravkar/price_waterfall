@@ -6,6 +6,8 @@ module PriceWaterfall
     # Sources are passed in as a Hash of name => callable +(item, ctx)+, so data can only use
     # functions the app chose to expose.
     class Source
+      include Builtin
+
       # @return [Symbol] the source's name
       attr_reader :name
       # @return [#call] the registered callable +(item, ctx)+
@@ -25,7 +27,7 @@ module PriceWaterfall
       # @param item [Object]
       # @param ctx [Object]
       # @return [Object] whatever the registered callable returns
-      def call(item, ctx) = callable.call(item, ctx)
+      def call(item, ctx) = UserCode.call(callable, item, ctx)
     end
   end
 end

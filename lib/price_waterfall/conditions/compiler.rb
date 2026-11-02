@@ -13,11 +13,12 @@ module PriceWaterfall
     # - +{ all: [...] }+, +{ any: [...] }+ (non-empty lists), +{ not: {...} }+
     #
     # Operands may be literals or value descriptions (+{ item: "qty", gte: { ctx: "min_qty" } }+).
-    # String operands of ordering operators (+gt+, +gte+, +lt+, +lte+, +between+) are read as
-    # numbers (+"gte": "10"+ from a form) or, when they start like a date, as times with a zone
-    # (+"lt": "2026-01-01T00:00:00Z"+, parsed like {TimeWindow} timestamps); anything else is
-    # rejected. Values from the item and context, and literals given as +{ value: ... }+, are never
-    # converted, so a time in the context must be a Time to compare with a time operand.
+    # Literal operands of ordering operators (+gt+, +gte+, +lt+, +lte+, +between+) must be numbers or
+    # Times. Strings are read as numbers (+"gte": "10"+ from a form) or, when they start like a
+    # date, as times with a zone (+"lt": "2026-01-01T00:00:00Z"+, parsed like {TimeWindow}
+    # timestamps); anything else, such as +nil+ or a Date, is rejected. Values from the item and
+    # context, and literals given as +{ value: ... }+, are never converted, so a time in the context
+    # must be a Time to compare with a time operand.
     #
     # Conditions nest at most {MAX_DEPTH} levels deep.
     module Compiler
@@ -26,7 +27,7 @@ module PriceWaterfall
       # Operators that order values; their number-looking String operands are read as numbers.
       ORDERING = %i[gt gte lt lte between].freeze
       # How deeply conditions may nest (+all+ / +any+ / +not+), so a hostile config can't exhaust the stack.
-      MAX_DEPTH = 32
+      MAX_DEPTH = Resolver::MAX_DEPTH
       # Every key a condition may have.
       KEYS = (Resolver::VALUE_KEYS + Comparison::OPERATORS + GROUPS + %i[op arg]).freeze
 
@@ -52,7 +53,7 @@ module PriceWaterfall
         group = keys.keys & GROUPS
         return compile_group(group.first, keys, at, depth + 1, sources:, operators:) unless group.empty?
 
-        compile_test(keys, at, sources, operators)
+        compile_test(keys, data, at, sources:, operators:)
       end
 
       # @api private
@@ -78,15 +79,24 @@ module PriceWaterfall
       end
 
       # @api private
-      def compile_test(keys, at, sources, operators)
+      def compile_test(keys, data, at, sources:, operators:)
         operator = single_operator(keys, at)
-        value = Resolver.describe(keys.slice(*Resolver::VALUE_KEYS), sources:, at:)
+        value = tested_value(keys, data, at, sources)
         if operator == :op
           arg = Resolver.build(keys[:arg], sources:, at: "#{at}.arg")
           return Custom.new(value, keys[:op], arg, operators, at:)
         end
 
         Comparison.new(value, operator, operand(operator, keys[operator], "#{at}.#{operator}", sources))
+      end
+
+      # @api private
+      # Checked here rather than left to {Resolver.describe}, so the error shows the whole condition.
+      def tested_value(keys, data, at, sources)
+        value = keys.slice(*Resolver::VALUE_KEYS)
+        return Resolver.describe(value, sources:, at:) if (value.keys - [:key]).size == 1
+
+        raise ConfigurationError, "#{at}: needs exactly one of item, ctx, source or value to test, got #{data.inspect}"
       end
 
       # @api private
@@ -117,11 +127,18 @@ module PriceWaterfall
       # @api private
       def list(operator, data, at, sources, size:)
         return Resolver.build(data, sources:, at:) if data.is_a?(Hash)
-        unless data.is_a?(Array) && (size.nil? || data.size == size)
-          raise ConfigurationError, "#{at}: must be a list#{" of #{size} values" if size}, got #{data.inspect}"
-        end
 
-        Values::List.new(data.each_with_index.map { |value, index| entry(operator, value, "#{at}[#{index}]", sources) })
+        entries = listed(data, at, size)
+        Values::List.new(entries.each_with_index.map { |value, i| entry(operator, value, "#{at}[#{i}]", sources) })
+      end
+
+      # @api private
+      # +in+ / +not_in+ take an Array or a Set; +between+ takes an Array of +size+.
+      def listed(data, at, size)
+        return data.to_a if data.is_a?(Set) && size.nil?
+        return data if data.is_a?(Array) && (size.nil? || data.size == size)
+
+        raise ConfigurationError, "#{at}: must be a list#{" of #{size} values" if size}, got #{data.inspect}"
       end
 
       # @api private
@@ -136,23 +153,28 @@ module PriceWaterfall
       end
 
       # @api private
-      # Ordering only compares numbers or Times, so a String operand that is neither could never
-      # match: it is a mistake in the config.
+      # Ordering only compares numbers or Times, so a literal operand that is neither (+nil+, a
+      # list, a Date from YAML) could never match: it is a mistake in the config.
       def entry(operator, data, at, sources)
-        return Resolver.build(data, sources:, at:) unless ORDERING.include?(operator) && data.is_a?(String)
+        literal = !data.is_a?(Hash) && !data.respond_to?(:call)
+        return Resolver.build(data, sources:, at:) unless ORDERING.include?(operator) && literal
 
         Values::Literal.new(ordered(data, at))
       end
 
       # @api private
       def ordered(data, at)
+        return data if data.is_a?(Time)
+
         Timestamp.date_like?(data) ? Timestamp.parse(data) : Number.parse(data, at)
       rescue ArgumentError, InvalidAmount
+        hint = %(; a Date has no zone, so write "#{data.strftime("%F")}T00:00:00Z") if data.is_a?(Date)
         raise ConfigurationError, "#{at}: must be a number or an ISO-8601 time with a zone and a real date, " \
-                                  "got #{data.inspect}"
+                                  "got #{data.inspect}#{hint}"
       end
-      private_class_method :compile_at, :compile_group, :compile_list, :compile_test, :single_operator, :operand,
-                           :list, :range, :entry, :ordered
+      private_class_method :compile_at, :compile_group, :compile_list, :compile_test, :tested_value, :single_operator,
+                           :operand,
+                           :list, :listed, :range, :entry, :ordered
     end
   end
 end

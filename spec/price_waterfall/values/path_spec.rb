@@ -9,6 +9,11 @@ RSpec.describe PriceWaterfall::Values::Path do
         .to raise_error(PriceWaterfall::ConfigurationError, /\Avalue: ctx path must be a dotted String/)
     end
 
+    it "rejects a segment with spaces around it, which could never match" do
+      expect { path(:item, "qty ") }
+        .to raise_error(PriceWaterfall::ConfigurationError, /spaces around them, got "qty "/)
+    end
+
     it "rejects a blank path" do
       expect { path(:item, " ") }.to raise_error(PriceWaterfall::ConfigurationError, /got " "/)
     end

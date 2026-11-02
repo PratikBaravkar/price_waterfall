@@ -4,6 +4,8 @@ module PriceWaterfall
   module Conditions
     # Shared by {All} and {Any}: holds the conditions they combine.
     class Group
+      include Builtin
+
       # @return [Array<#call>]
       attr_reader :conditions
 

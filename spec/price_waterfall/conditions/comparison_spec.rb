@@ -25,7 +25,8 @@ RSpec.describe PriceWaterfall::Conditions::Comparison do
     [:between, nil, [1, 2]] => false, [:between, 5, [1, nil]] => false, [:lte, nil, 1] => false,
     [:present, "SAVE10", true] => true, [:present, "  ", true] => false, [:present, nil, true] => false,
     [:present, [], true] => false, [:present, false, true] => false, [:present, 0, true] => true,
-    [:blank, nil, true] => true, [:blank, "", true] => true, [:blank, {}, true] => true, [:blank, "x", true] => false
+    [:blank, nil, true] => true, [:blank, "", true] => true, [:blank, {}, true] => true, [:blank, "x", true] => false,
+    [:present, "\xFF", true] => true, [:blank, "\xFF".b.force_encoding("UTF-8")[0, 0], true] => true
   }.each do |(operator, value, operand), expected|
     it "is #{expected} for #{value.inspect} #{operator} #{operand.inspect}" do
       expect(check(operator, value, operand)).to be(expected)

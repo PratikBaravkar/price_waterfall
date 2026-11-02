@@ -5,6 +5,8 @@ module PriceWaterfall
     # A test registered in Ruby and named in data: +{ ctx: "customer", op: "is_vip" }+, optionally
     # with +arg:+. Operators are passed in as a Hash of name => callable +(value, arg)+.
     class Custom
+      include Builtin
+
       # @return [#call] resolver for the value being tested
       attr_reader :value
       # @return [Symbol] the operator's name
@@ -29,7 +31,7 @@ module PriceWaterfall
       # @param item [Object]
       # @param ctx [Object]
       # @return [Boolean] whether the registered operator returned a truthy value
-      def call(item, ctx) = @operator.call(value.call(item, ctx), arg.call(item, ctx)) ? true : false
+      def call(item, ctx) = UserCode.call(@operator, value.call(item, ctx), arg.call(item, ctx)) ? true : false
     end
   end
 end

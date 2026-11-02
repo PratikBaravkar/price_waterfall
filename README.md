@@ -120,8 +120,8 @@ Every error is a `PriceWaterfall::Error` and names the step, in the message and 
 | Error | When |
 |---|---|
 | `ConfigurationError` | A step is built with something invalid: a percentage of 150, an unknown rounding mode, a callable taking the wrong arguments, a malformed condition |
-| `InvalidAmount` | A value at run time isn't allowed: a Float price, a negative quantity, a price that would go below 0 with `cap: false` |
-| `StepError` | Your code (a callable, block, source or operator) raised; the original exception is its `cause` |
+| `InvalidAmount` | A value at run time isn't allowed: a Float price, a negative quantity, a price that would go below 0 with `cap: false`; also any unexpected error in the gem's own code |
+| `StepError` | Your code (a callable, block, registered source or operator) raised; the original exception is its `cause`. Paths and conditions described in data are the gem's code, so they never cause a `StepError` |
 
 ```ruby
 PriceWaterfall::Steps::Percent.new(:promo, 150) # raises PriceWaterfall::ConfigurationError
@@ -151,9 +151,11 @@ contract.call(4599, { sku: "TEE-1" }, { contracts: { "TEE-1" => 3900 } }) # => [
 ```
 
 - Paths only read Hashes, by key: never methods, so a config can't run code. Each segment is tried
-  as a Symbol, then as a String. Pass `item.attributes` (or any Hash) for model objects.
+  as a Symbol, then as a String, exactly as written: `"qty "` with a space is rejected. Pass
+  `item.attributes` (or any Hash) for model objects.
 - Anything missing along the path gives `nil`, which skips the step (or means "no override"). A
-  Hash's default value is never used, and a lookup `key` that is missing finds nothing.
+  Hash's default value is never used, and a lookup `key` that is missing finds nothing. `key`
+  lookups nest at most 32 levels deep.
 - A Hash given as a value is read as a description, so wrap a literal Hash in `value`:
 
 ```ruby
@@ -191,14 +193,16 @@ black_friday.call(1000, { category: "shoes" }, { customer: { group: "staff" } })
 - **No type guessing.** Values are compared as they are: `"10"` is not `10`, and a comparison that
   can't be made (`nil >= 10`, `"12" >= 10`) is false, never an error.
 - **Ordering compares numbers or Times only.** `gt`, `gte`, `lt`, `lte` and `between` never order
-  Strings, so `"9"` is not greater than `"10"`. A String operand of these operators in a config is
-  read as a number (`"gte": "10"` from a form) or, when it starts like a date, as a time with a zone
-  (`"lt": "2026-01-01T00:00:00Z"`, same rules as [time windows](#time-windows)); anything else
-  (`"gte": "ten"`) is rejected when the step is built. The value it is compared with must then be a
+  Strings, so `"9"` is not greater than `"10"`. A literal operand of these operators must be a
+  number or a `Time`. A String is read as a number (`"gte": "10"` from a form) or, when it starts
+  like a date, as a time with a zone (`"lt": "2026-01-01T00:00:00Z"`, same rules as
+  [time windows](#time-windows)). Anything else (`"gte": "ten"`, `nil`, or a `Date`, which YAML
+  gives for `2026-01-01`) is rejected when the step is built. The value it is compared with must then be a
   number or a `Time`; a String time in the context is never converted. `eq` keeps Strings as they
   are, so `"eq": "10"` does not match `10` even though `"gte": "10"` and `"lte": "10"` together do.
 - **`between` bounds must be in order** (`[low, high]`) when both are written in the config.
-- **`in` / `not_in` take an Array or a Set.** A missing list counts as empty, so `not_in` a missing
+- **`in` / `not_in` take an Array or a Set**, written in the config or read from the context. A
+  missing list counts as empty, so `not_in` a missing
   exclusion list is true, the same as `not` with `in`.
 - **Operands can be values too:** `{ "item": "qty", "gte": { "ctx": "min_qty" } }`.
 - **Registered operators** are callables `(value, arg)` passed in `operators:`, such as

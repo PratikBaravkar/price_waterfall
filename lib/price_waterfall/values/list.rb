@@ -5,6 +5,8 @@ module PriceWaterfall
     # A list whose entries are each a literal or a value description, e.g. the operand of +in:+
     # or +between:+ in a condition.
     class List
+      include Builtin
+
       # @return [Array<#call>] one resolver per entry
       attr_reader :entries
 
