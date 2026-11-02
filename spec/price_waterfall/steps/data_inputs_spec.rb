@@ -85,6 +85,19 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
           .and(having_attributes(message: "step :p failed: KeyError: nope", cause: an_instance_of(KeyError))))
     end
 
+    it "blames a Ruby lambda used as a lookup key on user code" do
+      step = steps::Override.new(:o, { ctx: "prices", key: ->(_item, _ctx) { raise KeyError, "no sku" } })
+      expect { step.call(100, {}, { prices: {} }) }
+        .to raise_error(PriceWaterfall::StepError, "step :o failed: KeyError: no sku")
+    end
+
+    it "raises the original exception when a compiled condition is called outside a step" do
+      condition = PriceWaterfall::Conditions::Compiler.compile(
+        { source: "boom", eq: 1 }, at: "condition", sources: { boom: ->(_item, _ctx) { raise KeyError, "nope" } }
+      )
+      expect { condition.call({}, {}) }.to raise_error(KeyError, "nope")
+    end
+
     it "rejects sources: that are not a Hash" do
       expect { steps::Percent.new(:p, 10, sources: [1]) }
         .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :p: sources: must be a Hash of name => callable/)
@@ -108,6 +121,16 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
     it "agrees with not/in when the list is missing" do
       step = steps::Percent.new(:promo, 10, condition: { not: { item: "category", in: { ctx: "excluded" } } })
       expect(step.call(1000, { category: "shoes" }, {})).to eq([900, "-100 (10%)"])
+    end
+
+    it "blames a Ruby lambda used as a condition operand on user code" do
+      step = steps::Percent.new(:p, 10, condition: { item: "qty", gte: ->(_item, _ctx) { raise "boom" } })
+      expect { step.call(100, {}, {}) }.to raise_error(PriceWaterfall::StepError, "step :p failed: RuntimeError: boom")
+    end
+
+    it "checks a between: range from the context has exactly two bounds" do
+      step = steps::Percent.new(:p, 10, condition: { ctx: "total", between: { ctx: "range" } })
+      expect(step.call(100, {}, { total: 25, range: [10, 20, 30] })).to eq([100, "skipped (condition)"])
     end
 
     it "accepts a Set from the context for in" do
@@ -162,8 +185,13 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
     end
 
     it "skips after the window" do
-      expect(black_friday.call(1000, { category: "shoes" }, shopper.merge(now: "2026-12-02T00:00:00Z")))
+      expect(black_friday.call(1000, { category: "shoes" }, shopper.merge(now: Time.utc(2026, 12, 2))))
         .to eq([1000, "skipped (expired 2026-12-01T00:00:00Z)"])
+    end
+
+    it "rejects a String now, so request params can't move the clock" do
+      expect { black_friday.call(1000, { category: "shoes" }, { "now" => "2026-11-28T00:00:00Z" }) }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Astep :black_friday: ctx now must be a Time, got String/)
     end
 
     it "checks the window before the condition" do

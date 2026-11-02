@@ -154,7 +154,7 @@ contract.call(4599, { sku: "TEE-1" }, { contracts: { "TEE-1" => 3900 } }) # => [
   as a Symbol, then as a String, exactly as written: `"qty "` with a space is rejected.
 - **The item and context must be Hashes** (or `nil`) for data paths. Anything else, such as a
   Struct or Rails' `ActionController::Parameters`, raises `InvalidAmount` rather than silently
-  reading `nil`: pass `params.to_h` or `record.attributes`. Values nested inside them that aren't
+  reading `nil`: pass a Hash you build, such as `record.attributes`. Values nested inside them that aren't
   Hashes just give `nil`.
 - A lookup `key` is tried as it is, then in its other String / Symbol form, so `"TEE-1"`, `:TEE1`
   and `5` find `{ TEE1: ... }`, `{ "TEE1" => ... }` and `{ "5": ... }`. A key that can't be
@@ -171,6 +171,10 @@ PriceWaterfall::Resolver.build({ "value" => { "min" => 1 } }).call({}, {}) # => 
 - A source is a callable `(item, ctx)` passed in `sources:`. Data can only name sources you
   registered, and an unknown name is rejected when the step is built, as is a name registered
   twice (`"vip"` and `:vip`).
+
+> **Build `item` and `ctx` yourself.** Data paths and conditions read whatever these Hashes
+> contain, so never pass request params straight in (`ctx = params.to_h`): a customer could add
+> `customer.group` or other keys a rule depends on. Copy in only the values you trust.
 
 ## Conditions in data
 
@@ -235,11 +239,14 @@ sale = PriceWaterfall::Steps::Percent.new(:black_friday, 20,
                                           starts_at: "2026-11-27T00:00:00Z", ends_at: "2026-12-01T00:00:00Z")
 sale.call(1000, {}, { now: Time.utc(2026, 11, 28) }) # => [800, "-200 (20%)"]
 sale.call(1000, {}, { now: Time.utc(2026, 11, 1) })  # => [1000, "skipped (not active: starts 2026-11-27T00:00:00Z)"]
-sale.call(1000, {}, { now: "2026-12-01T00:00:00Z" }) # => [1000, "skipped (expired 2026-12-01T00:00:00Z)"]
+sale.call(1000, {}, { now: Time.utc(2026, 12, 1) })  # => [1000, "skipped (expired 2026-12-01T00:00:00Z)"]
 ```
 
 "Now" is `ctx[:now]` (or `ctx["now"]`) when the context is a Hash that has it, so a preview or a
-test can price "as of" any moment. A context that isn't a Hash is never read for "now".
+test can price "as of" any moment. It must be a `Time`: a String raises `InvalidAmount`, so a
+customer can't move the clock through request data. Parse it yourself for a preview
+(`now: Time.iso8601(params[:as_of])`, after checking the user may preview). A context that isn't a
+Hash is never read for "now".
 Otherwise it comes from `clock:` (a callable with no arguments), which defaults to `Time.now`.
 `clock:` is checked even on a step without a window.
 

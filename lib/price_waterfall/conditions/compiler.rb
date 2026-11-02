@@ -83,7 +83,7 @@ module PriceWaterfall
         operator = single_operator(keys, at)
         value = tested_value(keys, data, at, sources)
         if operator == :op
-          arg = Resolver.build(keys[:arg], sources:, at: "#{at}.arg")
+          arg = Resolver.nested(keys[:arg], sources:, at: "#{at}.arg")
           return Custom.new(value, keys[:op], arg, operators, at:)
         end
 
@@ -126,7 +126,7 @@ module PriceWaterfall
 
       # @api private
       def list(operator, data, at, sources, size:)
-        return Resolver.build(data, sources:, at:) if data.is_a?(Hash)
+        return Resolver.nested(data, sources:, at:) if data.is_a?(Hash)
 
         entries = listed(data, at, size).each_with_index.map do |value, index|
           entry(operator, value, "#{at}[#{index}]", sources)
@@ -167,7 +167,7 @@ module PriceWaterfall
       # list, a Date from YAML) could never match: it is a mistake in the config.
       def entry(operator, data, at, sources)
         literal = !data.is_a?(Hash) && !data.respond_to?(:call)
-        return Resolver.build(data, sources:, at:) unless ORDERING.include?(operator) && literal
+        return Resolver.nested(data, sources:, at:) unless ORDERING.include?(operator) && literal
 
         Values::Literal.new(ordered(data, at))
       end

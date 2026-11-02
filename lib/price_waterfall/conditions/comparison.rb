@@ -12,7 +12,8 @@ module PriceWaterfall
     # never ordered alphabetically (+"9" > "10"+). A comparison that can't be made (+nil >= 10+,
     # +"12" >= 10+) is false rather than an error.
     #
-    # The list for +in+ / +not_in+ is an Array or a Set; a missing (+nil+) list is empty, so
+    # The bounds for +between+ must be an Array of exactly two; anything else can't be compared. The
+    # list for +in+ / +not_in+ is an Array or a Set; a missing (+nil+) list is empty, so
     # +not_in+ a missing exclusion list is true. Any other operand can't be compared, so both are false.
     class Comparison
       include Compiled
@@ -30,8 +31,10 @@ module PriceWaterfall
         gte: ->(value, operand) { Comparison.order(value, operand)&.>=(0) || false },
         lt: ->(value, operand) { Comparison.order(value, operand)&.negative? || false },
         lte: ->(value, operand) { Comparison.order(value, operand)&.<=(0) || false },
-        between: lambda do |value, (low, high)|
-          (Comparison.order(value, low)&.>=(0) && Comparison.order(value, high)&.<=(0)) || false
+        between: lambda do |value, bounds|
+          next false unless bounds.is_a?(Array) && bounds.size == 2
+
+          (Comparison.order(value, bounds[0])&.>=(0) && Comparison.order(value, bounds[1])&.<=(0)) || false
         end,
         present: ->(value, _operand) { Comparison.present?(value) },
         blank: ->(value, _operand) { !Comparison.present?(value) }

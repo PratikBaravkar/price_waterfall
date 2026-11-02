@@ -60,16 +60,20 @@ module PriceWaterfall
       clock
     end
 
+    # "Now" moves every time window, so only a Time object is accepted: request data is always
+    # Strings, so a customer can't set it through a context built from params. Parse a String
+    # yourself (+Time.iso8601+) for an "as of" preview.
+    #
     # @param ctx [Object] the pricing context
-    # @return [Time, nil] +ctx[:now]+ (or +ctx["now"]+ when that is missing or +nil+) as a Time, or
-    #   +nil+ when the context has neither
-    # @raise [InvalidAmount] if the context's "now" is not a Time or an ISO-8601 String with a zone
+    # @return [Time, nil] +ctx[:now]+ (or +ctx["now"]+ when that is missing or +nil+), or +nil+ when
+    #   the context has neither or is not a Hash
+    # @raise [InvalidAmount] if the context's "now" is not a Time
     def now_from(ctx)
       return nil unless ctx.is_a?(Hash)
 
       now = ctx[:now] if ctx.key?(:now)
       now = ctx["now"] if now.nil? && ctx.key?("now")
-      now.nil? ? nil : runtime_time(now, "ctx now")
+      now.nil? ? nil : time!(now, "ctx now")
     end
 
     # @param now [Time] the current time, from {#now_from} or the {#clock}
@@ -80,7 +84,7 @@ module PriceWaterfall
     #   window = TimeWindow.new(starts_at: "2026-11-27T00:00:00Z")
     #   window.skip_note(Time.utc(2026, 11, 1))  # => "skipped (not active: starts 2026-11-27T00:00:00Z)"
     def skip_note(now)
-      now = runtime_time(now, "clock")
+      now = time!(now, "clock")
       return "skipped (not active: starts #{starts_at.iso8601})".freeze if starts_at && now < starts_at
       return "skipped (expired #{ends_at.iso8601})".freeze if ends_at && now >= ends_at
 
@@ -96,10 +100,11 @@ module PriceWaterfall
                                 "is not accepted, got #{value.inspect}"
     end
 
-    def runtime_time(value, label)
-      parse_time(value)
-    rescue ArgumentError
-      raise InvalidAmount, "#{label} must be a Time or #{Timestamp::FORMAT}, got #{value.inspect}"
+    def time!(value, label)
+      return value if value.is_a?(Time)
+
+      raise InvalidAmount, "#{label} must be a Time, got #{value.class} #{value.inspect} " \
+                           "(parse Strings yourself, e.g. Time.iso8601, so request data can't set the time)"
     end
 
     # @raise [ArgumentError] if +value+ is not a Time or a valid ISO-8601 String with a zone

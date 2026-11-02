@@ -42,6 +42,13 @@ module PriceWaterfall
     def describe(data, sources: {}, at: "value") = describe_at(data, sources, at, 0)
 
     # @api private
+    # Like {build}, for a value inside a description or a condition. There a Ruby callable runs
+    # inside the gem's own code, so it is wrapped to keep what it raises reported as user code.
+    #
+    # @return [#call] a resolver that is always {Builtin}
+    def nested(input, sources: {}, at: "value") = nested_at(input, sources, at, 0)
+
+    # @api private
     def build_at(input, sources, at, depth)
       return describe_at(input, sources, at, depth) if input.is_a?(Hash)
       return Values::Literal.new(input) unless input.respond_to?(:call)
@@ -84,8 +91,14 @@ module PriceWaterfall
     end
 
     # @api private
+    def nested_at(input, sources, at, depth)
+      resolver = build_at(input, sources, at, depth)
+      resolver.is_a?(Builtin) ? resolver : UserCode::Callable.new(resolver)
+    end
+
+    # @api private
     def lookup_key(keys, sources, at, depth)
-      keys.key?(:key) ? build_at(keys[:key], sources, "#{at}.key", depth + 1) : nil
+      keys.key?(:key) ? nested_at(keys[:key], sources, "#{at}.key", depth + 1) : nil
     end
 
     # @api private
@@ -128,6 +141,7 @@ module PriceWaterfall
              end
       types.include?(:keyreq) ? "#{text} and required keywords" : text
     end
-    private_class_method :build_at, :describe_at, :lookup_key, :unkeyed, :parameters_of, :accepts?, :describe_arity
+    private_class_method :build_at, :describe_at, :nested_at, :lookup_key, :unkeyed, :parameters_of, :accepts?,
+                         :describe_arity
   end
 end

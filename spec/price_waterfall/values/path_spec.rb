@@ -77,7 +77,7 @@ RSpec.describe PriceWaterfall::Values::Path do
   it "raises when the context is not a Hash, which is a caller mistake" do
     expect { path(:ctx, "customer.tier").call({}, Struct.new(:customer).new({})) }
       .to raise_error(PriceWaterfall::InvalidAmount,
-                      /\Actx must be a Hash to read "customer\.tier", got .* \(pass a Hash, e\.g\. params\.to_h/)
+                      /\Actx must be a Hash to read "customer\.tier", got .* \(pass a Hash you build, e\.g\. /)
   end
 
   it "raises when the item is not a Hash" do

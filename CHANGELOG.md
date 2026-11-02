@@ -62,17 +62,19 @@
   conversion; impossible comparisons are false. Ordering compares only numbers or Times, and a
   literal ordering operand must be a number or a `Time` (Strings are read as numbers or zoned
   ISO-8601 times; `nil` and `Date` are rejected); literal `between` bounds must be in order;
-  `in` / `not_in` take an Array or a Set, and a missing list is empty; a literal list of Strings
-  is built once as a frozen Set. Conditions and `key:`
-  lookups nest at most 32 levels deep. Built-in conditions never raise for odd input (a comparison
-  that raises is false); errors from registered sources and operators are `StepError`, while the
+  `in` / `not_in` take an Array or a Set, and a missing list is empty; `between` needs exactly two
+  bounds; a literal list of Strings is built once as a frozen Set. Conditions and `key:` lookups
+  nest at most 32 levels deep. Built-in conditions never raise for odd input (a comparison that
+  raises is false). Errors from registered sources and operators, and from Ruby callables inside
+  descriptions, are `StepError` (the original exception when called outside a step), while the
   gem's own code reports `InvalidAmount`. `condition:` rejects the gem's value resolvers but
   accepts compiled conditions. Errors name where they are
   (`condition.all[0]: unknown key "equals"`), including for callable conditions.
 - Time windows: `starts_at:` / `ends_at:` on every step except `Base` (`TimeWindow`), ISO-8601 with
   a zone or `Time` (`PriceWaterfall::Timestamp`); any other value, such as `false`, and dates that
-  don't exist (`2026-02-30`) are rejected. "Now" is `ctx[:now]`, otherwise
-  `clock:` (default `Time.now`, checked even without a window). Skip notes
+  don't exist (`2026-02-30`) are rejected. "Now" is `ctx[:now]`, which must be a `Time` (a String
+  raises, so request data can't move the clock), otherwise `clock:` (default `Time.now`, checked
+  even without a window). Skip notes
   `skipped (not active: starts ...)` / `skipped (expired ...)`.
 - README sections for steps, value sources, conditions in data and time windows; every README
   example is run by the spec suite.

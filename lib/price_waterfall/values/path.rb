@@ -69,7 +69,7 @@ module PriceWaterfall
         return data if data.nil? || data.is_a?(Hash)
 
         raise InvalidAmount, "#{root} must be a Hash to read #{segments.join(".").inspect}, got #{data.class} " \
-                             "(pass a Hash, e.g. params.to_h or record.attributes)"
+                             "(pass a Hash you build, e.g. record.attributes)"
       end
 
       # Only keys the Hash has are read, so its default value or default proc never comes into play.
