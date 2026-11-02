@@ -4,8 +4,8 @@ module PriceWaterfall
   # Turns any step input into an object that responds to +call(item, ctx)+, so steps never care
   # whether they were given a Ruby callable, a plain value or a value described in data.
   module Resolver
-    # Keys of a value description: +item:+ or +ctx:+ (with optional +key:+), or +source:+.
-    VALUE_KEYS = %i[item ctx key source].freeze
+    # Keys of a value description: +item:+ or +ctx:+ (with optional +key:+), +source:+ or +value:+.
+    VALUE_KEYS = %i[item ctx key source value].freeze
 
     module_function
 
@@ -13,8 +13,8 @@ module PriceWaterfall
     #   (see {describe}) or a literal value
     # @param sources [Hash{Symbol, String => #call}] registered value sources, for +{ source: ... }+
     # @param at [String] where the input is, for error messages
-    # @return [#call] the callable itself, a {Values::Path} / {Values::Source} for a description,
-    #   or a {Values::Literal}
+    # @return [#call] the callable itself, a {Values::Path} / {Values::Source} / {Values::Literal}
+    #   for a description, or a {Values::Literal}
     # @raise [ConfigurationError] if a callable cannot take +(item, ctx)+ or a description is malformed
     # @example
     #   Resolver.build(->(item, _ctx) { item[:qty] })  # => the lambda
@@ -34,24 +34,25 @@ module PriceWaterfall
     # - +{ ctx: "price_list", key: { item: "sku" } }+: the same, then a lookup by +key:+ (a literal
     #   or another description)
     # - +{ source: "contract_price" }+: a registered value source
+    # - +{ value: { min: 1, max: 5 } }+: a literal, taken as it is; the way to pass a Hash, which
+    #   would otherwise be read as a description
     #
     # @param data [Hash]
     # @param sources [Hash{Symbol, String => #call}] registered value sources
     # @param at [String] where the description is, for error messages
-    # @return [Values::Path, Values::Source]
+    # @return [Values::Path, Values::Source, Values::Literal]
     # @raise [ConfigurationError] if the description is malformed, naming where
     def describe(data, sources: {}, at: "value")
       keys = Keys.read(data, VALUE_KEYS, at)
       roots = keys.keys - [:key]
       unless roots.size == 1
-        raise ConfigurationError, "#{at}: needs exactly one of item, ctx or source, got #{data.inspect}"
+        raise ConfigurationError, "#{at}: needs exactly one of item, ctx, source or value, got #{data.inspect}"
       end
 
       root = roots.first
-      return Values::Path.new(root, keys[root], key: lookup_key(keys, sources, at), at:) unless root == :source
-      raise ConfigurationError, "#{at}: key only works with item or ctx" if keys.key?(:key)
+      return Values::Path.new(root, keys[root], key: lookup_key(keys, sources, at), at:) if %i[item ctx].include?(root)
 
-      Values::Source.new(keys[:source], sources, at:)
+      unkeyed(root, keys, sources, at)
     end
 
     # Checks that a callable can be called with +count+ arguments. Procs from blocks accept any
@@ -69,6 +70,13 @@ module PriceWaterfall
       return if types.nil? || accepts?(types, count)
 
       raise ConfigurationError, "callable must take #{signature}, but it takes #{describe_arity(types)}"
+    end
+
+    # @api private
+    def unkeyed(root, keys, sources, at)
+      raise ConfigurationError, "#{at}: key only works with item or ctx" if keys.key?(:key)
+
+      root == :value ? Values::Literal.new(keys[:value]) : Values::Source.new(keys[:source], sources, at:)
     end
 
     # @api private
@@ -109,6 +117,6 @@ module PriceWaterfall
              end
       types.include?(:keyreq) ? "#{text} and required keywords" : text
     end
-    private_class_method :lookup_key, :parameters_of, :accepts?, :describe_arity
+    private_class_method :unkeyed, :lookup_key, :parameters_of, :accepts?, :describe_arity
   end
 end

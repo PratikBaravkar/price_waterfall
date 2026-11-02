@@ -13,9 +13,9 @@ module PriceWaterfall
     # - +{ all: [...] }+, +{ any: [...] }+ (non-empty lists), +{ not: {...} }+
     #
     # Operands may be literals or value descriptions (+{ item: "qty", gte: { ctx: "min_qty" } }+).
-    # Number-looking Strings in operands of ordering operators (+gt+, +gte+, +lt+, +lte+, +between+)
-    # are read as numbers, so +"gte": "10"+ from a form works; values from the item and context are
-    # never converted.
+    # String operands of ordering operators (+gt+, +gte+, +lt+, +lte+, +between+) must look like
+    # numbers and are read as numbers, so +"gte": "10"+ from a form works; values from the item and
+    # context, and literals given as +{ value: ... }+, are never converted.
     module Compiler
       # Keys that combine other conditions.
       GROUPS = %i[all any not].freeze
@@ -113,12 +113,15 @@ module PriceWaterfall
       end
 
       # @api private
+      # Ordering only compares numbers or Times, so a String operand that isn't a number could
+      # never match: it is a mistake in the config.
       def entry(operator, data, at, sources)
-        if ORDERING.include?(operator) && data.is_a?(String) && data.strip.match?(Number::PATTERN)
-          return Values::Literal.new(Number.parse(data, at))
+        return Resolver.build(data, sources:, at:) unless ORDERING.include?(operator) && data.is_a?(String)
+        unless data.valid_encoding? && data.strip.match?(Number::PATTERN)
+          raise ConfigurationError, "#{at}: must be a number, got #{data.inspect}"
         end
 
-        Resolver.build(data, sources:, at:)
+        Values::Literal.new(Number.parse(data, at))
       end
       private_class_method :compile_group, :compile_list, :compile_test, :single_operator, :operand, :list, :entry
     end

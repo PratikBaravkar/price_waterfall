@@ -138,6 +138,7 @@ a database column. Keys may be Strings or Symbols.
 | `{ "ctx": "customer.group" }` | `ctx[:customer][:group]` |
 | `{ "ctx": "price_list", "key": { "item": "sku" } }` | `ctx[:price_list][item[:sku]]` |
 | `{ "source": "contract_price" }` | a function you registered in Ruby |
+| `{ "value": { "min": 1, "max": 5 } }` | the value itself, as it is |
 
 ```ruby
 price_list = PriceWaterfall::Steps::Override.new(:price_list, { "ctx" => "price_list", "key" => { "item" => "sku" } })
@@ -151,9 +152,17 @@ contract.call(4599, { sku: "TEE-1" }, { contracts: { "TEE-1" => 3900 } }) # => [
 
 - Paths only read Hashes, by key: never methods, so a config can't run code. Each segment is tried
   as a Symbol, then as a String. Pass `item.attributes` (or any Hash) for model objects.
-- Anything missing along the path gives `nil`, which skips the step (or means "no override").
+- Anything missing along the path gives `nil`, which skips the step (or means "no override"). A
+  Hash's default value is never used, and a lookup `key` that is missing finds nothing.
+- A Hash given as a value is read as a description, so wrap a literal Hash in `value`:
+
+```ruby
+PriceWaterfall::Resolver.build({ "value" => { "min" => 1 } }).call({}, {}) # => { "min" => 1 }
+```
+
 - A source is a callable `(item, ctx)` passed in `sources:`. Data can only name sources you
-  registered, and an unknown name is rejected when the step is built.
+  registered, and an unknown name is rejected when the step is built, as is a name registered
+  twice (`"vip"` and `:vip`).
 
 ## Conditions in data
 
@@ -180,9 +189,14 @@ black_friday.call(1000, { category: "shoes" }, { customer: { group: "staff" } })
 ```
 
 - **No type guessing.** Values are compared as they are: `"10"` is not `10`, and a comparison that
-  can't be made (`nil >= 10`, `"a" > 5`) is false, never an error. The one exception: in a config,
-  a number-looking String operand of `gt`, `gte`, `lt`, `lte` or `between` is read as a number, so
-  `"gte": "10"` from a form works.
+  can't be made (`nil >= 10`, `"12" >= 10`) is false, never an error.
+- **Ordering compares numbers or Times only.** `gt`, `gte`, `lt`, `lte` and `between` never order
+  Strings, so `"9"` is not greater than `"10"`. A String operand of these operators in a config must
+  look like a number and is read as one, so `"gte": "10"` from a form works; anything else
+  (`"gte": "ten"`) is rejected when the step is built. `eq` keeps Strings as they are, so
+  `"eq": "10"` does not match `10` even though `"gte": "10"` and `"lte": "10"` together do.
+- **`in` / `not_in` take an Array or a Set.** A missing list counts as empty, so `not_in` a missing
+  exclusion list is true, the same as `not` with `in`.
 - **Operands can be values too:** `{ "item": "qty", "gte": { "ctx": "min_qty" } }`.
 - **Registered operators** are callables `(value, arg)` passed in `operators:`, such as
   `{ is_vip: ->(customer, _arg) { customer[:vip] } }`.
@@ -197,8 +211,9 @@ PriceWaterfall::Steps::Percent.new(:promo, 10, condition: { all: [{ ctx: "channe
 ## Time windows
 
 Any step except `Base` can be limited in time with `starts_at:` (inclusive) and `ends_at:`
-(exclusive), as a `Time` or an ISO-8601 String **with a zone** (`Z` or `+05:30`), so "midnight"
-means the same moment on every server. Outside the window the step is skipped:
+(exclusive), as a `Time` or an ISO-8601 String **with a zone** (`Z`, `+05:30` or `+0530`), so
+"midnight" means the same moment on every server. A date alone (`"2026-11-27"`) or a `DateTime` is
+rejected. Outside the window the step is skipped:
 
 ```ruby
 sale = PriceWaterfall::Steps::Percent.new(:black_friday, 20,
@@ -210,6 +225,7 @@ sale.call(1000, {}, { now: "2026-12-01T00:00:00Z" }) # => [1000, "skipped (expir
 
 "Now" is `ctx[:now]` when the context has it, so a preview or a test can price "as of" any moment.
 Otherwise it comes from `clock:` (a callable with no arguments), which defaults to `Time.now`.
+`clock:` is checked even on a step without a window.
 
 ## Development
 

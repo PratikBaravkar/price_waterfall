@@ -28,6 +28,11 @@ RSpec.describe PriceWaterfall::Values::Source do
       .to raise_error(PriceWaterfall::ConfigurationError, /\Avalue: source "now": callable must take \(item, ctx\)/)
   end
 
+  it "rejects sources that are not a Hash" do
+    expect { described_class.new(:a, [1]) }
+      .to raise_error(PriceWaterfall::ConfigurationError, /\Avalue: sources: must be a Hash of name => callable/)
+  end
+
   it "finds a source registered under a String name" do
     expect(described_class.new(:price, { "price" => ->(_item, _ctx) { 5 } }).name).to eq(:price)
   end

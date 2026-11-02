@@ -55,6 +55,16 @@ RSpec.describe PriceWaterfall::Values::Path do
     expect(path(:ctx, "customer.group").call({}, { customer: "acme" })).to be_nil
   end
 
+  it "ignores a Hash's default value" do
+    expect(path(:ctx, "tier").call({}, Hash.new(0))).to be_nil
+  end
+
+  it "never runs a Hash's default proc" do
+    ran = false
+    path(:ctx, "tier").call({}, Hash.new { ran = true })
+    expect(ran).to be(false)
+  end
+
   it "gives nil when the context is not a Hash" do
     expect(path(:ctx, "tier").call({}, nil)).to be_nil
   end
@@ -77,6 +87,14 @@ RSpec.describe PriceWaterfall::Values::Path do
     it "looks up a literal key" do
       expect(path(:ctx, "rates", key: PriceWaterfall::Values::Literal.new(10)).call({}, { rates: { 10 => 3 } }))
         .to eq(3)
+    end
+
+    it "finds nothing when the key resolves to nil, even with a blank entry" do
+      expect(price_list.call({}, { price_list: { "" => 5, nil => 6 } })).to be_nil
+    end
+
+    it "ignores the default value of the looked-up Hash" do
+      expect(price_list.call({ sku: "NOPE" }, { price_list: Hash.new(0) })).to be_nil
     end
 
     it "gives nil when the key is missing" do

@@ -8,7 +8,8 @@ RSpec.describe PriceWaterfall::Conditions::Custom do
   def custom(name, operators = self.operators, arg: no_arg) = described_class.new(value, name, arg, operators, at: "if")
 
   it "rejects an unknown operator" do
-    expect { custom("is_gold") }.to raise_error(PriceWaterfall::ConfigurationError, 'if: unknown operator "is_gold"')
+    expect { custom("is_gold") }
+      .to raise_error(PriceWaterfall::ConfigurationError, 'if: unknown operator "is_gold" (registered: is_vip)')
   end
 
   it "rejects a name that is not a String or Symbol" do
@@ -17,7 +18,17 @@ RSpec.describe PriceWaterfall::Conditions::Custom do
 
   it "rejects a registered value that is not callable" do
     expect { custom(:vip, { vip: true }) }
-      .to raise_error(PriceWaterfall::ConfigurationError, 'if: operator "vip": is not callable, got true')
+      .to raise_error(PriceWaterfall::ConfigurationError, 'if: operator "vip" is not callable, got true')
+  end
+
+  it "says a nil registration is not callable rather than unknown" do
+    expect { custom(:vip, { vip: nil }) }
+      .to raise_error(PriceWaterfall::ConfigurationError, 'if: operator "vip" is not callable, got nil')
+  end
+
+  it "rejects a name registered as both a String and a Symbol" do
+    expect { custom(:vip, { "vip" => ->(_v, _a) {}, vip: ->(_v, _a) {} }) }
+      .to raise_error(PriceWaterfall::ConfigurationError, 'if: operators: "vip" is registered more than once')
   end
 
   it "rejects a callable that does not take (value, arg)" do

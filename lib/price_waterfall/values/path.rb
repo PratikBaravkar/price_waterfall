@@ -8,7 +8,8 @@ module PriceWaterfall
     #
     # Only Hashes are read, by key, never by calling methods, so a config can't run code. Each
     # path segment is tried as a Symbol, then as a String. Anything missing, or a value that isn't a
-    # Hash along the way, gives +nil+, which steps treat as "skip" / "no override".
+    # Hash along the way, gives +nil+, which steps treat as "skip" / "no override". A Hash's default
+    # value is never used, and a lookup key that resolves to +nil+ finds nothing.
     class Path
       # @return [Symbol] +:item+ or +:ctx+
       attr_reader :root
@@ -32,21 +33,26 @@ module PriceWaterfall
 
       # @param item [Object]
       # @param ctx [Object]
-      # @return [Object, nil] the value at the path, or +nil+ if anything along it is missing
+      # @return [Object, nil] the value at the path, or +nil+ if anything along it (or the lookup key)
+      #   is missing
       def call(item, ctx)
         value = @lookups.reduce(root == :item ? item : ctx) { |data, (symbol, string)| read(data, symbol, string) }
         return value unless key
 
         lookup = key.call(item, ctx)
+        return nil if lookup.nil?
+
         read(value, lookup, lookup.is_a?(String) ? lookup.to_sym : lookup.to_s)
       end
 
       private
 
+      # Only keys the Hash has are read, so its default value or default proc never comes into play.
       def read(data, first, second)
         return nil unless data.is_a?(Hash)
+        return data[first] if data.key?(first)
 
-        data.key?(first) ? data[first] : data[second]
+        data.key?(second) ? data[second] : nil
       end
 
       def parse(path, at)

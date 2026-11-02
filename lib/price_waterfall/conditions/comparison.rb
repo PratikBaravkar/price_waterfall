@@ -7,15 +7,23 @@ module PriceWaterfall
     # Compares a value from the item or context with an operand:
     # +{ item: "qty", gte: 10 }+, +{ item: "category", in: ["apparel", "shoes"] }+.
     #
-    # Values are compared as they are, without converting types: +"10"+ is not +10+. A comparison
-    # that can't be made (+nil >= 10+, +"a" > 5+) is false rather than an error.
+    # Values are compared as they are, without converting types: +"10"+ is not +10+. Ordering
+    # (+gt+, +gte+, +lt+, +lte+, +between+) only compares two numbers or two Times, so Strings are
+    # never ordered alphabetically (+"9" > "10"+). A comparison that can't be made (+nil >= 10+,
+    # +"12" >= 10+) is false rather than an error.
+    #
+    # The list for +in+ / +not_in+ is an Array or a Set; a missing (+nil+) list is empty, so
+    # +not_in+ a missing exclusion list is true. Any other operand can't be compared, so both are false.
     class Comparison
+      # The list a missing +in+ / +not_in+ operand stands for.
+      EMPTY = [].freeze
+
       # Operators that compare with an operand.
       TESTS = {
         eq: ->(value, operand) { value == operand },
         not_eq: ->(value, operand) { value != operand },
-        in: ->(value, operand) { operand.is_a?(Array) && operand.include?(value) },
-        not_in: ->(value, operand) { operand.is_a?(Array) && !operand.include?(value) },
+        in: ->(value, operand) { Comparison.list(operand)&.include?(value) || false },
+        not_in: ->(value, operand) { Comparison.list(operand)&.include?(value) == false },
         gt: ->(value, operand) { Comparison.order(value, operand)&.positive? || false },
         gte: ->(value, operand) { Comparison.order(value, operand)&.>=(0) || false },
         lt: ->(value, operand) { Comparison.order(value, operand)&.negative? || false },
@@ -54,11 +62,21 @@ module PriceWaterfall
       def call(item, ctx) = @test.call(value.call(item, ctx), operand.call(item, ctx))
 
       # @api private
-      # @return [Integer, nil] +a <=> b+, or +nil+ when they can't be ordered
+      # @return [Integer, nil] +left <=> right+ for two real numbers or two Times, otherwise +nil+
       def self.order(left, right)
-        return nil if left.nil? || right.nil?
+        return left <=> right if left.is_a?(Time) && right.is_a?(Time)
+        return nil unless left.is_a?(Numeric) && right.is_a?(Numeric) && left.real? && right.real?
 
         left <=> right
+      end
+
+      # @api private
+      # @return [Array, Set, nil] the operand of +in+ / +not_in+ as a list (+nil+ is empty), or
+      #   +nil+ when it isn't one
+      def self.list(operand)
+        return EMPTY if operand.nil?
+
+        operand if operand.is_a?(Array) || operand.is_a?(Set)
       end
 
       # @api private

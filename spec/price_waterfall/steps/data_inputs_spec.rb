@@ -48,6 +48,18 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
       expect { step.call(100, {}, {}) }.to raise_error(PriceWaterfall::StepError, "step :p failed: KeyError: nope")
     end
 
+    it "rejects sources: registering a name twice" do
+      expect { steps::Percent.new(:p, 10, sources: { "a" => ->(_i, _c) {}, a: ->(_i, _c) {} }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, 'step :p: sources: "a" is registered more than once')
+    end
+
+    it "takes a literal Hash for a registered operator's arg under value:" do
+      step = steps::Percent.new(:promo, 10,
+                                condition: { item: "qty", op: "within", arg: { value: { min: 1, max: 5 } } },
+                                operators: { within: ->(qty, range) { qty.between?(range[:min], range[:max]) } })
+      expect(step.call(1000, { qty: 3 }, {})).to eq([900, "-100 (10%)"])
+    end
+
     it "rejects sources: that are not a Hash" do
       expect { steps::Percent.new(:p, 10, sources: [1]) }
         .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :p: sources: must be a Hash of name => callable/)
@@ -61,6 +73,26 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
 
     it "skips when the condition does not hold" do
       expect(black_friday.call(1000, { category: "hats" }, shopper)).to eq([1000, "skipped (condition)"])
+    end
+
+    it "applies when a not_in list is missing from the context" do
+      step = steps::Percent.new(:promo, 10, condition: { item: "category", not_in: { ctx: "excluded" } })
+      expect(step.call(1000, { category: "shoes" }, {})).to eq([900, "-100 (10%)"])
+    end
+
+    it "agrees with not/in when the list is missing" do
+      step = steps::Percent.new(:promo, 10, condition: { not: { item: "category", in: { ctx: "excluded" } } })
+      expect(step.call(1000, { category: "shoes" }, {})).to eq([900, "-100 (10%)"])
+    end
+
+    it "accepts a Set from the context for in" do
+      step = steps::Percent.new(:promo, 10, condition: { item: "category", in: { ctx: "included" } })
+      expect(step.call(1000, { category: "shoes" }, { included: Set["shoes"] })).to eq([900, "-100 (10%)"])
+    end
+
+    it "names the location of an operand with an invalid encoding" do
+      expect { steps::Percent.new(:promo, 10, condition: { item: "qty", gte: "1\xFF" }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :promo: condition\.gte: must be a number/)
     end
 
     it "accepts a data condition for skip_if:" do
@@ -120,6 +152,16 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
     it "names the step for a bad timestamp" do
       expect { steps::Percent.new(:promo, 10, starts_at: "tomorrow") }
         .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :promo: starts_at must be a Time/)
+    end
+
+    it "rejects a time that is neither nil, a Time nor a String" do
+      expect { steps::Percent.new(:promo, 10, starts_at: false) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :promo: starts_at must be a Time/)
+    end
+
+    it "checks clock: even without a window" do
+      expect { steps::Percent.new(:promo, 10, clock: "bogus") }
+        .to raise_error(PriceWaterfall::ConfigurationError, 'step :promo: clock must be callable, got "bogus"')
     end
 
     it "has no window when no time is given" do

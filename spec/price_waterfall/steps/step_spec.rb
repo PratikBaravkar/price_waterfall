@@ -37,12 +37,13 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
     it "rejects a condition callable that does not take (item, ctx)" do
       expect { step_class.new(:promo, condition: ->(item) { item }) }
-        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :promo: callable must take \(item, ctx\)/)
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        /\Astep :promo: condition: callable must take \(item, ctx\)/)
     end
 
     it "rejects a skip_if: callable that does not take (item, ctx)" do
       expect { step_class.new(:promo, skip_if: -> { true }) }
-        .to raise_error(PriceWaterfall::ConfigurationError, /takes 0 argument/)
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :promo: skip_if: callable .* takes 0 argument/)
     end
 
     context "with a literal condition" do

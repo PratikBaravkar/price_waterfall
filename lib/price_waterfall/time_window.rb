@@ -22,8 +22,9 @@ module PriceWaterfall
     # @return [#call] callable with no arguments returning the current Time
     attr_reader :clock
 
-    # @param starts_at [Time, String, nil] a Time, or an ISO-8601 String with a zone
-    # @param ends_at [Time, String, nil] a Time, or an ISO-8601 String with a zone
+    # @param starts_at [Time, String, nil] a Time, or an ISO-8601 String with a zone; a date alone
+    #   ("2026-11-27") or a DateTime is rejected
+    # @param ends_at [Time, String, nil] the same forms as +starts_at+
     # @param clock [#call, nil] callable with no arguments returning the current Time
     # @raise [ConfigurationError] if a timestamp is invalid or has no zone, +starts_at+ is not
     #   before +ends_at+, or +clock+ is not a callable taking no arguments
@@ -34,8 +35,34 @@ module PriceWaterfall
         raise ConfigurationError, "starts_at must be before ends_at, got #{starts_at.inspect} and #{ends_at.inspect}"
       end
 
-      @clock = build_clock(clock)
+      @clock = TimeWindow.check_clock!(clock)
       freeze
+    end
+
+    # The window for a step's settings. Any value other than +nil+ counts as set, so
+    # +starts_at: false+ is rejected instead of ignored.
+    #
+    # @param (see #initialize)
+    # @return [TimeWindow, nil] +nil+ when neither end is set; +clock+ is still checked
+    # @raise (see #initialize)
+    def self.build(starts_at:, ends_at:, clock:)
+      return new(starts_at:, ends_at:, clock:) unless starts_at.nil? && ends_at.nil?
+
+      check_clock!(clock)
+      nil
+    end
+
+    # Checks a +clock:+ setting, even for a step without a window, so a mistake never goes unnoticed.
+    #
+    # @param clock [#call, nil] callable with no arguments returning the current Time
+    # @return [#call] the clock, or {DEFAULT_CLOCK} when it is +nil+
+    # @raise [ConfigurationError] if +clock+ is not a callable taking no arguments
+    def self.check_clock!(clock)
+      return DEFAULT_CLOCK if clock.nil?
+      raise ConfigurationError, "clock must be callable, got #{clock.inspect}" unless clock.respond_to?(:call)
+
+      Resolver.check_arity!(clock, 0, "no arguments")
+      clock
     end
 
     # @param ctx [Object] the pricing context
@@ -68,7 +95,8 @@ module PriceWaterfall
       parse_time(value)
     rescue ArgumentError
       raise ConfigurationError, "#{label} must be a Time or an ISO-8601 String with a zone " \
-                                "(e.g. \"2026-11-27T00:00:00Z\"), got #{value.inspect}"
+                                "(e.g. \"2026-11-27T00:00:00Z\"; a date alone or a DateTime is not accepted), " \
+                                "got #{value.inspect}"
     end
 
     def runtime_time(value, label)
@@ -84,14 +112,6 @@ module PriceWaterfall
       raise ArgumentError unless value.is_a?(String) && value.valid_encoding? && value.match?(ZONE)
 
       Time.iso8601(value)
-    end
-
-    def build_clock(clock)
-      return DEFAULT_CLOCK if clock.nil?
-      raise ConfigurationError, "clock must be callable, got #{clock.inspect}" unless clock.respond_to?(:call)
-
-      Resolver.check_arity!(clock, 0, "no arguments")
-      clock
     end
   end
 end

@@ -15,6 +15,15 @@ RSpec.describe PriceWaterfall::TimeWindow do
         .to raise_error(PriceWaterfall::ConfigurationError, /\Aends_at must be .* got "2026-13-45T00:00:00Z"/)
     end
 
+    it "says a date alone is not accepted" do
+      expect { described_class.new(starts_at: "2026-11-27") }
+        .to raise_error(PriceWaterfall::ConfigurationError, /a date alone or a DateTime is not accepted/)
+    end
+
+    it "accepts a zone written without a colon" do
+      expect(described_class.new(starts_at: "2026-11-27T00:00:00+0530").starts_at).to eq(Time.utc(2026, 11, 26, 18, 30))
+    end
+
     it "rejects a timestamp of another type" do
       expect { described_class.new(starts_at: 20_261_127) }.to raise_error(PriceWaterfall::ConfigurationError)
     end

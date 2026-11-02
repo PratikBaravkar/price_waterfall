@@ -19,9 +19,9 @@ module PriceWaterfall
       # @param at [String] where the condition is, for error messages
       # @raise [ConfigurationError] if +name+ is not registered, or its callable can't take +(value, arg)+
       def initialize(value, name, arg, operators, at:)
-        registered, @operator = find(name, operators, at)
+        @name, @operator = Registered.find(name, operators, kind: "operator", key: "op",
+                                                            signature: [2, "(value, arg)"], at:)
         @value = value
-        @name = registered.to_sym
         @arg = arg
         freeze
       end
@@ -30,28 +30,6 @@ module PriceWaterfall
       # @param ctx [Object]
       # @return [Boolean] whether the registered operator returned a truthy value
       def call(item, ctx) = @operator.call(value.call(item, ctx), arg.call(item, ctx)) ? true : false
-
-      private
-
-      def find(name, operators, at)
-        unless name.is_a?(String) || name.is_a?(Symbol)
-          raise ConfigurationError, "#{at}: op must be a name, got #{name.inspect}"
-        end
-
-        registered, operator = operators.find { |key, _| key.to_s == name.to_s }
-        raise ConfigurationError, "#{at}: unknown operator #{name.to_s.inspect}" unless operator
-
-        check_callable(name, operator, at)
-        [registered, operator]
-      end
-
-      def check_callable(name, operator, at)
-        raise ConfigurationError, "is not callable, got #{operator.inspect}" unless operator.respond_to?(:call)
-
-        Resolver.check_arity!(operator, 2, "(value, arg)")
-      rescue ConfigurationError => e
-        raise ConfigurationError, "#{at}: operator #{name.to_s.inspect}: #{e.message}"
-      end
     end
   end
 end

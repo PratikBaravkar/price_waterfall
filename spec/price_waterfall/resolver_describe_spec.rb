@@ -15,14 +15,23 @@ RSpec.describe PriceWaterfall::Resolver do
       expect(described_class.build({ source: "fixed" }, sources: { fixed: ->(_i, _c) { 7 } }).call({}, {})).to eq(7)
     end
 
-    it "rejects a description with no item, ctx or source" do
+    it "rejects a description with no item, ctx, source or value" do
       expect { described_class.build({ key: "a" }) }
-        .to raise_error(PriceWaterfall::ConfigurationError, /\Avalue: needs exactly one of item, ctx or source/)
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Avalue: needs exactly one of item, ctx, source or value/)
     end
 
     it "rejects a description with two roots" do
       expect { described_class.build({ item: "a", ctx: "b" }) }
-        .to raise_error(PriceWaterfall::ConfigurationError, /needs exactly one of item, ctx or source/)
+        .to raise_error(PriceWaterfall::ConfigurationError, /needs exactly one of item, ctx, source or value/)
+    end
+
+    it "takes a Hash literally under value:" do
+      expect(described_class.build({ "value" => { min: 1, max: 5 } }).call({}, {})).to eq({ min: 1, max: 5 })
+    end
+
+    it "rejects key: with value:" do
+      expect { described_class.build({ value: { "A" => 1 }, key: "A" }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, "value: key only works with item or ctx")
     end
 
     it "rejects key: with source:" do

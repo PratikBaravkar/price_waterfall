@@ -26,7 +26,8 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
 
     it "rejects an operator with no value" do
       expect { compile({ gte: 10 }) }
-        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition: needs exactly one of item, ctx or source/)
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        /\Acondition: needs exactly one of item, ctx, source or value/)
     end
 
     it "rejects arg: without op:" do
@@ -97,6 +98,16 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
 
     it "reads number-looking Strings inside between: as numbers" do
       expect(compile({ ctx: "total", between: %w[100 200] }).call({}, { total: 150 })).to be(true)
+    end
+
+    it "rejects a String operand of an ordering operator that is not a number" do
+      expect { compile({ item: "qty", gte: "ten" }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, 'condition.gte: must be a number, got "ten"')
+    end
+
+    it "names the position of a bad String inside between:" do
+      expect { compile({ ctx: "total", between: ["1", "2\xFF"] }) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Acondition\.between\[1\]: must be a number/)
     end
 
     it "keeps a number-looking String operand of eq: as a String" do

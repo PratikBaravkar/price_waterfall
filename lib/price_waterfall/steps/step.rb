@@ -74,16 +74,16 @@ module PriceWaterfall
       # @param operators [Hash{Symbol, String => #call}] operators that data conditions may name
       #   with +op: "name"+, each a callable +(value, arg)+
       # @raise [ConfigurationError] if +name+ is blank, a condition or time is invalid, or
-      #   +sources:+ / +operators:+ is not a Hash
+      #   +sources:+ / +operators:+ is not a Hash or registers a name twice
       def initialize(name, condition: nil, skip_if: nil, starts_at: nil, ends_at: nil, clock: nil,
                      sources: {}, operators: {})
         @name = build_name(name)
         configure do
-          @sources = registered(sources, "sources")
-          operators = registered(operators, "operators")
+          @sources = Registered.table(sources, "sources")
+          operators = Registered.table(operators, "operators")
           @condition = build_condition(condition, "condition", operators)
           @skip_if = build_condition(skip_if, "skip_if", operators)
-          @window = starts_at || ends_at ? TimeWindow.new(starts_at:, ends_at:, clock:) : nil
+          @window = TimeWindow.build(starts_at:, ends_at:, clock:)
         end
       end
 
@@ -125,12 +125,6 @@ module PriceWaterfall
       # @return [Hash] the registered sources, used while subclasses build their inputs
       attr_reader :sources
 
-      def registered(hash, label)
-        return hash.dup.freeze if hash.is_a?(Hash)
-
-        raise ConfigurationError, "#{label}: must be a Hash of name => callable, got #{hash.inspect}"
-      end
-
       # Only callables, data conditions and booleans are accepted, so a typo such as
       # +condition: :premium?+ or +condition: "false"+ fails at build time instead of being truthy
       # for everyone.
@@ -138,10 +132,16 @@ module PriceWaterfall
         return nil if value.nil?
         return Values::Literal.new(value) if [true, false].include?(value)
         return Conditions::Compiler.compile(value, at: label, sources:, operators:) if value.is_a?(Hash)
-        return Resolver.build(value) if value.respond_to?(:call) && !value.is_a?(Values::Literal)
+        return callable_condition(value, label) if value.respond_to?(:call) && !value.is_a?(Values::Literal)
 
         raise ConfigurationError, "#{label}: must be a callable (item, ctx), a condition Hash, true or false, " \
                                   "got #{value.inspect}"
+      end
+
+      def callable_condition(value, label)
+        Resolver.build(value)
+      rescue ConfigurationError => e
+        raise ConfigurationError, "#{label}: #{e.message}"
       end
 
       # @return [String, nil] why the step is skipped, or +nil+ when it runs
