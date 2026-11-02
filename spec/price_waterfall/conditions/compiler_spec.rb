@@ -27,7 +27,8 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
     it "rejects an operator with no value" do
       expect { compile({ gte: 10 }) }
         .to raise_error(PriceWaterfall::ConfigurationError,
-                        "condition: needs exactly one of item, ctx, source or value to test, got #{{ gte: 10 }.inspect}")
+                        "condition: needs exactly one of item, ctx, source or value to test, " \
+                        "got #{{ gte: 10 }.inspect}")
     end
 
     it "rejects arg: without op:" do
