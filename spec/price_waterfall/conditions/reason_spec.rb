@@ -36,6 +36,24 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       expect(why({ ctx: "c", eq: 1 }, ctx: { c: odd.new })).to match(/\Actx\.c #<Odd.*> can't be compared with 1\z/)
     end
 
+    it "names a missing operand rather than blaming the value" do
+      expect(why({ item: "qty", gte: { ctx: "min_qty" } }, item: { qty: 4 })).to eq("ctx.min_qty is missing")
+    end
+
+    it "names a missing value before a missing operand" do
+      expect(why({ item: "qty", gte: { ctx: "min_qty" } })).to eq("item.qty is missing")
+    end
+
+    it "explains a BasicObject value without calling methods on it" do
+      expect(why({ ctx: "o", eq: 1 }, ctx: { o: BasicObject.new })).to eq("ctx.o #<unprintable> != 1")
+    end
+
+    it "returns a real boolean when the value's == returns something truthy" do
+      truthy = Class.new { def ==(_other) = 1 }.new
+      condition = PriceWaterfall::Conditions::Compiler.compile({ ctx: "t", eq: 1 }, at: "condition")
+      expect([condition.call({}, { t: truthy }), condition.check({}, { t: truthy }).first]).to eq([true, true])
+    end
+
     it "says a value whose <=> raises can't be compared" do
       odd = Class.new(Numeric) { def <=>(_other) = raise("no") }
       expect(why({ ctx: "n", gt: 1 }, ctx: { n: odd.new })).to match(/can't be compared with 1\z/)
@@ -93,10 +111,25 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       expect(described_class.join(%w[a b c d e])).to eq("a and b and c and 2 more")
     end
 
-    it "falls back to the class name when inspect raises" do
-      odd = Class.new { def inspect = raise("no") }
-      stub_const("Odd", odd)
-      expect(described_class.show(odd.new)).to eq("#<Odd>")
+    it "writes a placeholder when inspect raises" do
+      expect(described_class.show(Class.new { def inspect = raise("no") }.new)).to eq("#<unprintable>")
+    end
+
+    it "writes a placeholder for a BasicObject, calling nothing on it" do
+      expect(described_class.show(BasicObject.new)).to eq("#<unprintable>")
+    end
+
+    it "always shows how many more entries a long list has" do
+      expect(described_class.show(%w[apparel shoes accessories bags hats]))
+        .to eq('["apparel", "shoes", "accessories", ... 2 more]')
+    end
+
+    it "cuts each long entry of a list on its own" do
+      expect(described_class.show(["x" * 100])).to eq(%(["#{"x" * 36}...]))
+    end
+
+    it "cuts a long String before writing it" do
+      expect(described_class.show("x" * 1_000_000).length).to eq(described_class::MAX_LENGTH)
     end
 
     it "names an unlabelled resolver" do

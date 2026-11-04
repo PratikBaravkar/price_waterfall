@@ -9,16 +9,16 @@ module PriceWaterfall
       # @return [#call]
       attr_reader :condition
 
-      # @param condition [#call]
+      # @param condition [#call] a plain callable runs as user code
       def initialize(condition)
-        @condition = condition
+        @condition = Group.wrap(condition)
         freeze
       end
 
       # @param item [Object]
       # @param ctx [Object]
       # @return [Boolean]
-      def call(item, ctx) = !condition.call(item, ctx)
+      def call(item, ctx) = condition.call(item, ctx) ? false : true
 
       # The inner reason is already a fact (+item.qty 4 < 10+), true whichever way the negation
       # went, so it is passed through unchanged.
@@ -27,7 +27,7 @@ module PriceWaterfall
       # @param ctx [Object]
       # @return [Array(Boolean, String)] whether the condition does not hold, and why
       def check(item, ctx)
-        held, why = condition.check(item, ctx)
+        held, why = Compiled.check(condition, item, ctx)
         [!held, why]
       end
     end

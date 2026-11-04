@@ -88,7 +88,13 @@
   `skipped (condition: item.qty 4 < 10)`,
   `skipped (condition: item.qty "12" can't be compared with 10)`, `item.qty is missing`,
   `skipped (skip_if: item.net_price true is present)`. `not` passes its inner fact through; a
-  failed `any` joins its branches' facts with "and", capped at three plus a count. The reason is
-  worked out only on the skip path; if it disagrees with the decision (a changing source), or the
-  condition is a callable, the note stays `skipped (condition)`. Values are shortened, nested lists
-  are written as `[...]`, and Hashes show only their size. `explain` escapes line breaks in notes.
+  failed `any` joins its branches' facts with "and", capped at three plus a count. A missing
+  operand is named (`ctx.min_qty is missing`). The reason is worked out only on the skip path; if
+  it disagrees with the decision (a changing source), fails, or the condition is a callable, the
+  note stays `skipped (condition)`, so writing a note never stops pricing. Values are shortened
+  (each list entry on its own, so the count of the rest always shows), nested lists are written
+  as `[...]`, Hashes show only their size, and anything that can't be written safely is
+  `#<unprintable>`. `explain` escapes line breaks in notes.
+- Step names (in steps and entries) must not contain control characters such as line breaks
+  (`PriceWaterfall::StepName`). `all`, `any` and `not` accept plain callable children, run as
+  user code. Conditions return real booleans.

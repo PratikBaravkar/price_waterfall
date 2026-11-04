@@ -18,7 +18,7 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
     it "rejects a name with an invalid encoding" do
       expect { step_class.new("bad\xFF") }
-        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name is invalid/)
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name must have a valid encoding/)
     end
 
     it "reports an unexpected error while building as ConfigurationError naming the step" do
@@ -29,6 +29,12 @@ RSpec.describe PriceWaterfall::Steps::Step do
     it "rejects a nil name" do
       expect { step_class.new(nil) }
         .to raise_error(PriceWaterfall::ConfigurationError, "step name must be a non-blank Symbol or String, got nil")
+    end
+
+    it "rejects a name with a line break, which would break explain" do
+      expect { step_class.new("a\nb") }
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        'step name must not contain control characters such as line breaks, got "a\nb"')
     end
 
     it "rejects an empty name" do

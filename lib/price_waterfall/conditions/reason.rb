@@ -17,6 +17,8 @@ module PriceWaterfall
       # How a comparison that held is written, by operator.
       HELD = { eq: "==", not_eq: "!=", in: "in", not_in: "not in", gt: ">", gte: ">=", lt: "<", lte: "<=",
                between: "between", present: "is present", blank: "is blank" }.freeze
+      # Written for a value that can't be shown safely.
+      UNPRINTABLE = "#<unprintable>"
       # How a comparison that failed is written: the opposite test, so the note reads as a fact.
       FAILED = { eq: "!=", not_eq: "==", in: "not in", not_in: "in", gt: "<=", gte: "<", lt: ">=", lte: ">",
                  between: "not between", present: "is not present", blank: "is not blank" }.freeze
@@ -26,13 +28,15 @@ module PriceWaterfall
       # @param resolver [#call] what was read
       # @param found [Object] the value read
       # @param operator [Symbol] one of {Comparison::OPERATORS}
-      # @param operand [Object] what it was compared with
+      # @param compared [Array(#call, Object)] the operand's resolver and its value
       # @param held [Boolean] whether the comparison held
       # @param comparable [Boolean] whether the two could be compared at all
       # @return [String] e.g. +item.qty 4 < 10+, +item.qty "12" can't be compared with 10+,
-      #   +item.qty is missing+
-      def comparison(resolver, found, operator, operand, held:, comparable:)
-        return "#{label(resolver)} is missing" if found.nil? && !resolver.is_a?(Values::Literal)
+      #   +item.qty is missing+, +ctx.min_qty is missing+
+      def comparison(resolver, found, operator, compared, held:, comparable:)
+        operand_resolver, operand = compared
+        return missing(resolver) if missing?(resolver, found)
+        return missing(operand_resolver) if missing?(operand_resolver, operand) && !comparable
 
         subject = subject(resolver, found)
         return "#{subject} can't be compared with #{show(operand)}" unless comparable
@@ -40,6 +44,13 @@ module PriceWaterfall
         words = (held ? HELD : FAILED).fetch(operator)
         %i[present blank].include?(operator) ? "#{subject} #{words}" : "#{subject} #{words} #{show(operand)}"
       end
+
+      # @api private
+      # +nil.equal?+ works for any value, even a BasicObject without +nil?+.
+      def missing?(resolver, value) = nil.equal?(value) && !resolver.is_a?(Values::Literal)
+
+      # @api private
+      def missing(resolver) = "#{label(resolver)} is missing"
 
       # @param reasons [Array<String>] facts that all hold
       # @return [String] the first few joined with "and", the rest counted
@@ -68,20 +79,23 @@ module PriceWaterfall
       def show(value) = brief(value, nested: false)
 
       # @api private
-      # A list inside a list is written as "[...]", so a list that contains itself can't recurse.
+      # A list is not cut as a whole: each entry is, so the count of the rest is always shown. A
+      # list inside a list is written as "[...]", so a list that contains itself can't recurse.
+      # Anything that can't be written safely becomes {UNPRINTABLE}, without calling a method on it.
       def brief(value, nested:)
-        text = written(value, nested)
-        text.length > MAX_LENGTH ? "#{text[0, MAX_LENGTH - 3]}..." : text
-      rescue StandardError
-        "#<#{value.class}>"
-      end
-
-      # @api private
-      def written(value, nested)
         return nested ? "[...]" : list(value) if value.is_a?(Array) || value.is_a?(Set)
         return "{#{value.size} key#{"s" unless value.size == 1}}" if value.is_a?(Hash)
 
-        value.inspect
+        inspected(value)
+      rescue StandardError
+        UNPRINTABLE
+      end
+
+      # @api private
+      # A long String is cut before +inspect+, so a huge one isn't written out in full first.
+      def inspected(value)
+        text = value.is_a?(String) ? value[0, MAX_LENGTH].inspect : value.inspect
+        text.length > MAX_LENGTH ? "#{text[0, MAX_LENGTH - 3]}..." : text
       end
 
       # @api private
@@ -90,7 +104,7 @@ module PriceWaterfall
         shown << "... #{value.size - MAX_ENTRIES} more" if value.size > MAX_ENTRIES
         "[#{shown.join(", ")}]"
       end
-      private_class_method :brief, :written, :list
+      private_class_method :missing?, :missing, :brief, :inspected, :list
     end
   end
 end

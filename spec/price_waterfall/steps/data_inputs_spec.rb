@@ -162,6 +162,19 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
         .to eq([1000, "skipped (condition: item.qty 4 < 10 and ctx.vip false != true)"])
     end
 
+    it "still skips, without a reason, when a BasicObject value can't be explained" do
+      step = steps::Percent.new(:p, 10, condition: { item: "o", eq: 1 })
+      expect(step.call(1000, { o: BasicObject.new }, {}))
+        .to eq([1000, "skipped (condition: item.o #<unprintable> != 1)"])
+    end
+
+    it "still skips when a source raises while the note is written" do
+      answers = [0]
+      once = ->(_item, _ctx) { answers.shift || raise("no") }
+      step = steps::Percent.new(:p, 10, condition: { source: "once", eq: 1 }, sources: { once: })
+      expect(step.call(1000, {}, {})).to eq([1000, "skipped (condition)"])
+    end
+
     it "notes a skip without a reason when a source gives a different answer the second time" do
       answers = [false, true]
       step = steps::Percent.new(:promo, 10, condition: { source: "flaky", eq: true },

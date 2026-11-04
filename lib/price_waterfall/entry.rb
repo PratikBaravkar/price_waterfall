@@ -27,25 +27,36 @@ module PriceWaterfall
 
     # @api private
     # @return [Symbol]
-    # @raise [InvalidAmount] unless +step+ is a non-blank Symbol or String with a valid encoding
+    # @raise [InvalidAmount] unless +step+ follows {StepName}
     def self.step_name(step)
-      text = step.is_a?(Symbol) ? step.name : step
-      return text.to_sym if text.is_a?(String) && text.valid_encoding? && !text.strip.empty?
+      problem = StepName.problem(step)
+      return step.to_sym unless problem
 
-      raise InvalidAmount, "entry step must be a non-blank Symbol or String with a valid encoding, got #{step.inspect}"
+      raise InvalidAmount, "entry step #{problem}, got #{step.inspect}"
     end
 
     # Ruby 3.2's +Data#with+ skips +initialize+; build through +new+ so it is validated too.
     #
-    # @param changes [Hash] new values for any of the attributes
+    # @param changes [Hash] new values for any of +step+, +before+, +after+ and +note+
     # @return [Entry]
-    # @raise [InvalidAmount] if the result is invalid
-    def with(**changes) = self.class.new(**to_h.except(:delta), **changes)
+    # @raise [InvalidAmount] if the result is invalid, or +changes+ names anything else (+delta+ is
+    #   worked out from +before+ and +after+)
+    def with(**changes)
+      unknown = changes.keys - Entry.members
+      unless unknown.empty?
+        raise InvalidAmount, "entry can't change #{unknown.join(", ")}; change step, before, after or note"
+      end
+
+      self.class.new(step:, before:, after:, note:, **changes)
+    end
 
     # @return [Integer] +after - before+: negative for a discount, positive for a surcharge
     def delta = after - before
 
-    # @return [Hash{Symbol => Object}] +step+, +before+, +after+, +delta+ and +note+
-    def to_h = { step:, before:, after:, delta:, note: }
+    # @yieldparam key [Symbol]
+    # @yieldparam value [Object]
+    # @return [Hash{Symbol => Object}] +step+, +before+, +after+, +delta+ and +note+, mapped by the
+    #   block like +Hash#to_h+ when one is given
+    def to_h(&) = { step:, before:, after:, delta:, note: }.to_h(&)
   end
 end

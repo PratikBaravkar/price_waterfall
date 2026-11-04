@@ -49,9 +49,11 @@ module PriceWaterfall
 
     alias_method :to_s, :explain
 
+    # @yieldparam key [Symbol]
+    # @yieldparam value [Object]
     # @return [Hash{Symbol => Object}] +cents+, +version+ and +entries+ (each as {Entry#to_h}), ready
-    #   to store as JSON for an audit trail
-    def to_h = { cents:, version:, entries: entries.map(&:to_h) }
+    #   to store as JSON for an audit trail; mapped by the block like +Hash#to_h+ when one is given
+    def to_h(&) = { cents:, version:, entries: entries.map(&:to_h) }.to_h(&)
 
     # @api private
     # @return [String] one line of {#explain}

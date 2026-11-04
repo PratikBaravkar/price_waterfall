@@ -172,6 +172,10 @@ PriceWaterfall::Resolver.build({ "value" => { "min" => 1 } }).call({}, {}) # => 
 - A source is a callable `(item, ctx)` passed in `sources:`. Data can only name sources you
   registered, and an unknown name is rejected when the step is built, as is a name registered
   twice (`"vip"` and `:vip`).
+- Keep sources and operators cheap and free of side effects: when a data condition skips a step,
+  it runs once more to write the note, so a source that queries a database runs twice for that
+  step. If that second run gives a different answer or raises, the step still skips, with the
+  note `skipped (condition)`.
 
 > **Build `item` and `ctx` yourself.** Data paths and conditions read whatever these Hashes
 > contain, so never pass request params straight in (`ctx = params.to_h`): a customer could add

@@ -19,6 +19,10 @@ RSpec.describe PriceWaterfall::Entry do
     expect(described_class.new(step: "base", before: 0, after: 1, note: "base").step).to eq(:base)
   end
 
+  it "maps to_h with a block, like Hash#to_h" do
+    expect(entry.to_h { |key, value| [key.to_s, value] }).to include("delta" => -460)
+  end
+
   it "includes the delta in to_h" do
     expect(entry.to_h).to eq({ step: :customer_tier, before: 4599, after: 4139, delta: -460, note: "-460 (10%)" })
   end
@@ -53,13 +57,22 @@ RSpec.describe PriceWaterfall::Entry do
 
     it "rejects a blank step" do
       expect { described_class.new(step: " ", before: 0, after: 0, note: "") }
-        .to raise_error(PriceWaterfall::InvalidAmount,
-                        'entry step must be a non-blank Symbol or String with a valid encoding, got " "')
+        .to raise_error(PriceWaterfall::InvalidAmount, 'entry step must be a non-blank Symbol or String, got " "')
+    end
+
+    it "rejects a step name with a line break, which would break explain" do
+      expect { described_class.new(step: "a\nb", before: 0, after: 0, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentry step must not contain control characters/)
+    end
+
+    it "rejects changing delta, which is worked out" do
+      expect { entry.with(delta: 5) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "entry can't change delta; change step, before, after or note")
     end
 
     it "rejects a step name with an invalid encoding" do
       expect { described_class.new(step: "\xFF", before: 0, after: 0, note: "") }
-        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentry step must be .* valid encoding/)
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentry step must have a valid encoding/)
     end
 
     it "rejects a step of another type" do

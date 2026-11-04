@@ -62,6 +62,29 @@ RSpec.describe "PriceWaterfall::Conditions groups" do # rubocop:disable RSpec/De
     end
   end
 
+  describe "plain callable children" do
+    let(:never) { ->(_item, _ctx) { false } }
+
+    it "explains an all: with a callable child" do
+      expect(PriceWaterfall::Conditions::All.new([never]).check({}, ctx)).to eq([false, "callable did not hold"])
+    end
+
+    it "explains an any: with a callable child" do
+      expect(PriceWaterfall::Conditions::Any.new([->(_i, _c) { 1 }]).check({}, ctx)).to eq([true, "callable held"])
+    end
+
+    it "explains a not: with a callable child" do
+      expect(PriceWaterfall::Conditions::Negation.new(never).check({}, ctx)).to eq([true, "callable did not hold"])
+    end
+
+    it "runs a callable child as user code, so a step blames it" do
+      step = Class.new(PriceWaterfall::Steps::Percent).new(
+        :p, 10, condition: PriceWaterfall::Conditions::All.new([->(_i, _c) { raise "boom" }])
+      )
+      expect { step.call(100, {}, {}) }.to raise_error(PriceWaterfall::StepError, "step :p failed: RuntimeError: boom")
+    end
+  end
+
   describe PriceWaterfall::Conditions::Negation do
     it "negates true" do
       expect(described_class.new(yes).call({}, ctx)).to be(false)

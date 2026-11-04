@@ -24,14 +24,17 @@ module PriceWaterfall
       end
 
       # A data condition says why it skipped the step (+skipped (condition: item.qty 4 < 10)+). The
-      # reason is worked out only now, on the skip path; if the condition gives a different result
-      # this time (a registered source that changed), or is a callable that can't say why, the note
-      # is {Step::SKIPPED} rather than a reason that doesn't match what happened.
+      # reason is worked out only now, on the skip path. The note is {Step::SKIPPED} instead when
+      # the condition is a callable that can't say why, gives a different result this time (a
+      # registered source that changed), or fails while the note is written: the step was already
+      # skipped, and writing its note must never stop pricing.
       def skipped(label, condition, item, ctx, held:)
         return Step::SKIPPED unless condition.is_a?(Conditions::Compiled)
 
-        again, why = invoke(Conditions::Explanation.new(condition), item, ctx)
+        again, why = condition.check(item, ctx)
         again == held ? "skipped (#{label}: #{why})".freeze : Step::SKIPPED
+      rescue StandardError
+        Step::SKIPPED
       end
     end
   end

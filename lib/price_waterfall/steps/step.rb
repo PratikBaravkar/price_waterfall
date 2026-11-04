@@ -116,13 +116,10 @@ module PriceWaterfall
       private
 
       def build_name(name)
-        return name.to_sym if (name.is_a?(Symbol) || name.is_a?(String)) && !name.to_s.strip.empty?
+        problem = StepName.problem(name)
+        return name.to_sym unless problem
 
-        raise ConfigurationError, "step name must be a non-blank Symbol or String, got #{name.inspect}"
-      rescue ConfigurationError
-        raise
-      rescue StandardError => e
-        raise ConfigurationError, "step name is invalid: #{e.class}: #{e.message}"
+        raise ConfigurationError, "step name #{problem}, got #{name.inspect}"
       end
 
       # @return [Hash] the registered sources, used while subclasses build their inputs

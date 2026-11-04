@@ -11,23 +11,18 @@ module PriceWaterfall
     # A step uses +check+ only for a note, after +call+ has skipped it.
     module Compiled
       include Builtin
-    end
 
-    # @api private
-    # Runs a compiled condition's +check+ through a step's +invoke+, which calls +call+.
-    class Explanation
-      include Builtin
-
-      # @param condition [Compiled]
-      def initialize(condition)
-        @condition = condition
-        freeze
-      end
-
+      # @param condition [#call] a condition inside a group or negation
       # @param item [Object]
       # @param ctx [Object]
-      # @return [Array(Boolean, String)] the condition's result and why
-      def call(item, ctx) = @condition.check(item, ctx)
+      # @return [Array(Boolean, String)] the condition's {#check}, or for a callable, which can't
+      #   say why, its result and a fact about it
+      def self.check(condition, item, ctx)
+        return condition.check(item, ctx) if condition.respond_to?(:check)
+
+        held = condition.call(item, ctx) ? true : false
+        [held, "callable #{held ? "held" : "did not hold"}"]
+      end
     end
   end
 end

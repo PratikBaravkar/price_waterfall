@@ -62,6 +62,10 @@ RSpec.describe PriceWaterfall::Result do
                                         note: "-460 (10%)" }))
     end
 
+    it "maps with a block, like Hash#to_h" do
+      expect(result.to_h { |key, value| [key.to_s, value] }.keys).to eq(%w[cents version entries])
+    end
+
     it "round-trips through JSON" do
       require "json"
       expect(JSON.parse(JSON.generate(result.to_h))["entries"].first)

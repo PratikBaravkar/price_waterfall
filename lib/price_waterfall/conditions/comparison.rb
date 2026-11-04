@@ -73,7 +73,7 @@ module PriceWaterfall
         found = value.call(item, ctx)
         against = operand.call(item, ctx)
         held, comparable = evaluate(found, against)
-        [held, Reason.comparison(value, found, operator, against, held:, comparable:)]
+        [held, Reason.comparison(value, found, operator, [operand, against], held:, comparable:)]
       end
 
       # @api private
@@ -121,16 +121,18 @@ module PriceWaterfall
       # An object from the item or context whose +==+ or +<=>+ raises can't be compared, so the
       # comparison is false. Errors while reading the value or operand (from a registered source,
       # or a context that isn't a Hash) are raised before this.
+      # Always +true+ or +false+: +eq+ would otherwise return whatever the value's +==+ returns.
       def test(value, operand)
-        @test.call(value, operand)
+        @test.call(value, operand) ? true : false
       rescue StandardError
         false
       end
 
-      # Like {#test}, and also whether the two could be compared at all, worked out under the same
-      # rescue, so a value whose +==+ or +<=>+ raises reads "can't be compared".
+      # {#test}, and whether the two could be compared at all, for a reason; {#call} skips the
+      # second part. A test that raised is false and can't be compared, so a value whose +==+ or
+      # +<=>+ raises reads "can't be compared".
       def evaluate(value, operand)
-        held = @test.call(value, operand)
+        held = @test.call(value, operand) ? true : false
         [held, held || Comparison.comparable?(operator, value, operand)]
       rescue StandardError
         [false, false]
