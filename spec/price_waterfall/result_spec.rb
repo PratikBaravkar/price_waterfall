@@ -41,6 +41,11 @@ RSpec.describe PriceWaterfall::Result do
       expect(result.explain).to eq(explained)
     end
 
+    it "keeps each step on one line, escaping line breaks in a note" do
+      broken = described_class.new(entries: [entry(:base, 0, 1, "line one\nline two\r")])
+      expect(broken.explain).to eq('base         1  line one\nline two\r')
+    end
+
     it "is empty without entries" do
       expect(described_class.new(entries: []).explain).to eq("")
     end

@@ -17,23 +17,22 @@ module PriceWaterfall
         window&.skip_note(window.now_from(ctx) || invoke(window.clock))
       end
 
-      # A data condition says why it skipped the step (+skipped (condition: item.qty 4 < 10)+); a
-      # callable can't, so its note is {Step::SKIPPED}.
       def condition_note(item, ctx)
-        held, why = test(condition, item, ctx) if condition
-        return skipped("condition", why) if condition && !held
+        return skipped("condition", condition, item, ctx, held: false) if condition && !invoke(condition, item, ctx)
 
-        hit, why = test(skip_if, item, ctx) if skip_if
-        skipped("skip_if", why) if skip_if && hit
+        skipped("skip_if", skip_if, item, ctx, held: true) if skip_if && invoke(skip_if, item, ctx)
       end
 
-      def test(condition, item, ctx)
-        return invoke(condition, item, ctx, via: :check) if condition.is_a?(Conditions::Compiled)
+      # A data condition says why it skipped the step (+skipped (condition: item.qty 4 < 10)+). The
+      # reason is worked out only now, on the skip path; if the condition gives a different result
+      # this time (a registered source that changed), or is a callable that can't say why, the note
+      # is {Step::SKIPPED} rather than a reason that doesn't match what happened.
+      def skipped(label, condition, item, ctx, held:)
+        return Step::SKIPPED unless condition.is_a?(Conditions::Compiled)
 
-        [invoke(condition, item, ctx), nil]
+        again, why = invoke(Conditions::Explanation.new(condition), item, ctx)
+        again == held ? "skipped (#{label}: #{why})".freeze : Step::SKIPPED
       end
-
-      def skipped(label, why) = why ? "skipped (#{label}: #{why.call})".freeze : Step::SKIPPED
     end
   end
 end

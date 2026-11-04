@@ -204,12 +204,16 @@ black_friday.call(1000, { category: "hats" }, { customer: { group: "retail" } })
 # => [1000, "skipped (condition: item.category \"hats\" not in [\"apparel\", \"shoes\"])"]
 ```
 
-- **Skipped steps say why.** The note names the value that failed and what it was compared with,
-  written as the test that did hold (`item.qty 4 < 10`), or `can't be compared with` when the types
-  don't fit (`item.qty "12" can't be compared with 10`). `skip_if:` says what matched
-  (`skipped (skip_if: item.net_price true is present)`). Long lists are cut short and a Hash shows
-  only its size, but other values from the item and context do appear, so treat notes as internal.
-  A Ruby callable condition can't say why, so its note stays `skipped (condition)`.
+- **Skipped steps say why.** The note is always a true fact: the test that did hold
+  (`item.qty 4 < 10`), `can't be compared with` when the types don't fit
+  (`item.qty "12" can't be compared with 10`), or `item.qty is missing`. `skip_if:` says what
+  matched (`skipped (skip_if: item.net_price true is present)`). `all`, `any` and `not` pass these
+  facts on: a failed `any` lists why each branch failed, joined with "and" (the first three, then
+  a count). A Ruby callable condition can't say why, so its note stays `skipped (condition)`.
+- **Notes contain values.** Long lists are cut short, other values to 40 characters, and a Hash
+  shows only its size, but Strings such as an email address can still appear. Treat `explain` as
+  internal, and if you store `to_h` (an audit trail), avoid testing personal data in data
+  conditions or keep those results under the same rules as the data itself.
 
 - **No type guessing.** Values are compared as they are: `"10"` is not `10`, and a comparison that
   can't be made (`nil >= 10`, `"12" >= 10`, or an object whose `==` raises) is false, never an

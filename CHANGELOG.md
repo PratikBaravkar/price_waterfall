@@ -84,7 +84,11 @@
   frozen, validated (whole non-negative cents; entries must follow on from each other; `version`
   is a String or nil) and compare by value. `explain` writes one line per step with names aligned
   and prices right-aligned; `to_h` is ready to store as JSON.
-- Skipped data conditions say why in the note: `skipped (condition: item.qty 4 < 10)`,
-  `skipped (condition: item.qty "12" can't be compared with 10)`,
-  `skipped (skip_if: item.net_price true is present)`. Values are shortened, and Hashes show only
-  their size; callable conditions keep `skipped (condition)`.
+- Skipped data conditions say why in the note, always as a true fact:
+  `skipped (condition: item.qty 4 < 10)`,
+  `skipped (condition: item.qty "12" can't be compared with 10)`, `item.qty is missing`,
+  `skipped (skip_if: item.net_price true is present)`. `not` passes its inner fact through; a
+  failed `any` joins its branches' facts with "and", capped at three plus a count. The reason is
+  worked out only on the skip path; if it disagrees with the decision (a changing source), or the
+  condition is a callable, the note stays `skipped (condition)`. Values are shortened, nested lists
+  are written as `[...]`, and Hashes show only their size. `explain` escapes line breaks in notes.

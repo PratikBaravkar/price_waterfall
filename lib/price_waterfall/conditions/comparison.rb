@@ -63,15 +63,17 @@ module PriceWaterfall
 
       # @param item [Object]
       # @param ctx [Object]
-      # @return [Array(Boolean, #call)] whether the comparison holds, and a callable returning why
+      # @return [Boolean]
+      def call(item, ctx) = test(value.call(item, ctx), operand.call(item, ctx))
+
+      # @param item [Object]
+      # @param ctx [Object]
+      # @return [Array(Boolean, String)] whether the comparison holds, and why
       def check(item, ctx)
         found = value.call(item, ctx)
         against = operand.call(item, ctx)
-        held = test(found, against)
-        [held, lambda {
-          Reason.comparison(Reason.subject(value, found), operator, against,
-                            held:, comparable: held || Comparison.comparable?(operator, found, against))
-        }]
+        held, comparable = evaluate(found, against)
+        [held, Reason.comparison(value, found, operator, against, held:, comparable:)]
       end
 
       # @api private
@@ -123,6 +125,15 @@ module PriceWaterfall
         @test.call(value, operand)
       rescue StandardError
         false
+      end
+
+      # Like {#test}, and also whether the two could be compared at all, worked out under the same
+      # rescue, so a value whose +==+ or +<=>+ raises reads "can't be compared".
+      def evaluate(value, operand)
+        held = @test.call(value, operand)
+        [held, held || Comparison.comparable?(operator, value, operand)]
+      rescue StandardError
+        [false, false]
       end
     end
   end

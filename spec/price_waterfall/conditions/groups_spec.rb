@@ -7,7 +7,7 @@ RSpec.describe "PriceWaterfall::Conditions groups" do # rubocop:disable RSpec/De
   let(:no) { compile({ ctx: "group", eq: "retail" }) }
   let(:ctx) { { qty: 12, group: "staff" } }
 
-  def why(condition) = condition.check({}, ctx).last.call
+  def why(condition) = condition.check({}, ctx).last
 
   describe PriceWaterfall::Conditions::All do
     it "is true when every condition is" do
@@ -48,9 +48,17 @@ RSpec.describe "PriceWaterfall::Conditions groups" do # rubocop:disable RSpec/De
       expect(why(described_class.new([no, yes]))).to eq("ctx.qty 12 >= 10")
     end
 
-    it "lists every reason when none holds" do
+    it "joins every failure, each a fact, with and when none holds" do
       expect(why(described_class.new([no, no])))
-        .to eq('none of (ctx.group "staff" != "retail"; ctx.group "staff" != "retail")')
+        .to eq('ctx.group "staff" != "retail" and ctx.group "staff" != "retail"')
+    end
+
+    it "counts the reasons past the first few" do
+      expect(why(described_class.new([no] * 5)).scan("!=").size).to eq(3)
+    end
+
+    it "ends a long list of reasons with how many more there were" do
+      expect(why(described_class.new([no] * 5))).to end_with(" and 2 more")
     end
   end
 
@@ -63,8 +71,9 @@ RSpec.describe "PriceWaterfall::Conditions groups" do # rubocop:disable RSpec/De
       expect(described_class.new(no).call({}, ctx)).to be(true)
     end
 
-    it "wraps the inner reason" do
-      expect(why(described_class.new(yes))).to eq("not (ctx.qty 12 >= 10)")
+    it "passes the inner reason through, as it is already a fact" do
+      expect([why(described_class.new(yes)), why(described_class.new(no))])
+        .to eq(["ctx.qty 12 >= 10", 'ctx.group "staff" != "retail"'])
     end
 
     it "is frozen" do

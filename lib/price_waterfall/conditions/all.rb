@@ -4,11 +4,16 @@ module PriceWaterfall
   module Conditions
     # True when every condition is: +{ all: [{...}, {...}] }+.
     class All < Group
+      # @param item [Object]
+      # @param ctx [Object]
+      # @return [Boolean]
+      def call(item, ctx) = conditions.all? { |condition| condition.call(item, ctx) }
+
       # Stops at the first condition that fails; its reason is the reason.
       #
       # @param item [Object]
       # @param ctx [Object]
-      # @return [Array(Boolean, #call)] whether every condition holds, and a callable returning why
+      # @return [Array(Boolean, String)] whether every condition holds, and why
       def check(item, ctx)
         reasons = conditions.map do |condition|
           held, why = condition.check(item, ctx)
@@ -16,7 +21,7 @@ module PriceWaterfall
 
           why
         end
-        [true, -> { reasons.map(&:call).join(" and ") }]
+        [true, Reason.join(reasons)]
       end
     end
   end

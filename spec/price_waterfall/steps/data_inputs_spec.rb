@@ -151,6 +151,24 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
         .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :promo: condition\.gte: must be a number/)
     end
 
+    it "writes a true fact for a skip_if: with not:" do
+      step = steps::Percent.new(:promo, 10, skip_if: { not: { item: "qty", gte: 10 } })
+      expect(step.call(1000, { qty: 4 }, {})).to eq([1000, "skipped (skip_if: item.qty 4 < 10)"])
+    end
+
+    it "writes true facts for an any: that failed" do
+      step = steps::Percent.new(:promo, 10, condition: { any: [{ item: "qty", gte: 10 }, { ctx: "vip", eq: true }] })
+      expect(step.call(1000, { qty: 4 }, { vip: false }))
+        .to eq([1000, "skipped (condition: item.qty 4 < 10 and ctx.vip false != true)"])
+    end
+
+    it "notes a skip without a reason when a source gives a different answer the second time" do
+      answers = [false, true]
+      step = steps::Percent.new(:promo, 10, condition: { source: "flaky", eq: true },
+                                            sources: { flaky: ->(_item, _ctx) { answers.shift } })
+      expect(step.call(1000, {}, {})).to eq([1000, "skipped (condition)"])
+    end
+
     it "accepts a data condition for skip_if:" do
       step = steps::Percent.new(:promo, 10, skip_if: { item: "net_price", present: true })
       expect(step.call(1000, { net_price: true }, {}))

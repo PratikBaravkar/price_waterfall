@@ -27,11 +27,12 @@ module PriceWaterfall
 
     # @api private
     # @return [Symbol]
-    # @raise [InvalidAmount] unless +step+ is a non-blank Symbol or String
+    # @raise [InvalidAmount] unless +step+ is a non-blank Symbol or String with a valid encoding
     def self.step_name(step)
-      return step.to_sym if (step.is_a?(Symbol) || step.is_a?(String)) && !step.to_s.strip.empty?
+      text = step.is_a?(Symbol) ? step.name : step
+      return text.to_sym if text.is_a?(String) && text.valid_encoding? && !text.strip.empty?
 
-      raise InvalidAmount, "entry step must be a non-blank Symbol or String, got #{step.inspect}"
+      raise InvalidAmount, "entry step must be a non-blank Symbol or String with a valid encoding, got #{step.inspect}"
     end
 
     # Ruby 3.2's +Data#with+ skips +initialize+; build through +new+ so it is validated too.

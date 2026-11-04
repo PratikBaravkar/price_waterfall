@@ -157,7 +157,7 @@ module PriceWaterfall
 
       # Calls a resolver, condition or clock; see {UserCode.invoke}. An error from the gem's own code
       # is left for {#call} to report as InvalidAmount.
-      def invoke(callable, *, via: :call) = UserCode.invoke(callable, name, *, via:)
+      def invoke(callable, *) = UserCode.invoke(callable, name, *)
 
       # Runs build-time checks, reporting any problem as a ConfigurationError naming the step.
       def configure

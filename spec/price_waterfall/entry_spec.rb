@@ -53,7 +53,13 @@ RSpec.describe PriceWaterfall::Entry do
 
     it "rejects a blank step" do
       expect { described_class.new(step: " ", before: 0, after: 0, note: "") }
-        .to raise_error(PriceWaterfall::InvalidAmount, 'entry step must be a non-blank Symbol or String, got " "')
+        .to raise_error(PriceWaterfall::InvalidAmount,
+                        'entry step must be a non-blank Symbol or String with a valid encoding, got " "')
+    end
+
+    it "rejects a step name with an invalid encoding" do
+      expect { described_class.new(step: "\xFF", before: 0, after: 0, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentry step must be .* valid encoding/)
     end
 
     it "rejects a step of another type" do

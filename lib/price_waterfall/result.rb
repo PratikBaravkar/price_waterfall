@@ -39,13 +39,12 @@ module PriceWaterfall
     def cents = entries.empty? ? 0 : entries.last.after
 
     # One line per step: the name, left-aligned to the longest name; the price after the step,
-    # right-aligned; and the note.
+    # right-aligned; and the note, with line breaks escaped so each step stays on one line.
     #
     # @return [String] the lines joined with newlines, without a trailing one
     def explain
       width = entries.map { |entry| entry.step.length }.max
-      entries.map { |entry| "#{entry.step.to_s.ljust(width)}  #{entry.after.to_s.rjust(Result::PRICE_WIDTH)}  #{entry.note}" }
-             .join("\n")
+      entries.map { |entry| Result.line(entry, width) }.join("\n")
     end
 
     alias_method :to_s, :explain
@@ -53,6 +52,13 @@ module PriceWaterfall
     # @return [Hash{Symbol => Object}] +cents+, +version+ and +entries+ (each as {Entry#to_h}), ready
     #   to store as JSON for an audit trail
     def to_h = { cents:, version:, entries: entries.map(&:to_h) }
+
+    # @api private
+    # @return [String] one line of {#explain}
+    def self.line(entry, width)
+      note = entry.note.gsub("\r", "\\r").gsub("\n", "\\n")
+      "#{entry.step.to_s.ljust(width)}  #{entry.after.to_s.rjust(Result::PRICE_WIDTH)}  #{note}"
+    end
 
     # @api private
     # @return [Array<Entry>] +entries+ as a frozen Array, checked to follow on from each other

@@ -2,7 +2,7 @@
 
 RSpec.describe PriceWaterfall::Conditions::Reason do
   def why(data, item: {}, ctx: {}, operators: {})
-    PriceWaterfall::Conditions::Compiler.compile(data, at: "condition", operators:).check(item, ctx).last.call
+    PriceWaterfall::Conditions::Compiler.compile(data, at: "condition", operators:).check(item, ctx).last
   end
 
   describe "comparisons" do
@@ -13,7 +13,8 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       [{ item: "qty", lt: 10 }, { qty: 12 }] => "item.qty 12 >= 10",
       [{ item: "qty", lte: 10 }, { qty: 12 }] => "item.qty 12 > 10",
       [{ item: "qty", gte: 10 }, { qty: "12" }] => 'item.qty "12" can\'t be compared with 10',
-      [{ item: "qty", gte: 10 }, {}] => "item.qty nil can't be compared with 10",
+      [{ item: "qty", gte: 10 }, {}] => "item.qty is missing",
+      [{ item: "c", present: true }, {}] => "item.c is missing",
       [{ item: "qty", between: [1, 5] }, { qty: 9 }] => "item.qty 9 not between [1, 5]",
       [{ item: "qty", between: [1, 5] }, { qty: "3" }] => 'item.qty "3" can\'t be compared with [1, 5]',
       [{ item: "c", eq: "a" }, { c: "b" }] => 'item.c "b" != "a"',
@@ -27,6 +28,17 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       it "explains #{data} with #{item} as #{expected}" do
         expect(why(data, item:)).to eq(expected)
       end
+    end
+
+    it "says a value whose == raises can't be compared, rather than claiming !=" do
+      odd = Class.new { def ==(_other) = raise("no") }
+      stub_const("Odd", odd)
+      expect(why({ ctx: "c", eq: 1 }, ctx: { c: odd.new })).to match(/\Actx\.c #<Odd.*> can't be compared with 1\z/)
+    end
+
+    it "says a value whose <=> raises can't be compared" do
+      odd = Class.new(Numeric) { def <=>(_other) = raise("no") }
+      expect(why({ ctx: "n", gt: 1 }, ctx: { n: odd.new })).to match(/can't be compared with 1\z/)
     end
 
     it "says a list from the context that isn't a list can't be compared" do
@@ -69,6 +81,16 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
 
     it "cuts a long value short" do
       expect(described_class.show("x" * 100)).to eq(%("#{"x" * 36}...))
+    end
+
+    it "writes a list inside a list as [...], so a list containing itself can't recurse" do
+      looped = [1]
+      looped << looped
+      expect(described_class.show(looped)).to eq("[1, [...]]")
+    end
+
+    it "joins reasons with and, counting the rest" do
+      expect(described_class.join(%w[a b c d e])).to eq("a and b and c and 2 more")
     end
 
     it "falls back to the class name when inspect raises" do
