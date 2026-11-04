@@ -212,7 +212,7 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
       it "rejects a Rational without the decimal hint" do
         expect { step_class.new(:promo).call(10, { result: Rational(1, 2) }, {}) }
-          .to raise_error(PriceWaterfall::InvalidAmount, %r{got Rational \(1/2\)\z})
+          .to raise_error(PriceWaterfall::InvalidAmount, /got Rational 0.5\z/)
       end
 
       it "rejects nil" do

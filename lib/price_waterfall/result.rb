@@ -133,15 +133,15 @@ module PriceWaterfall
     def self.escape(text) = utf8(text).gsub(Result::ESCAPED) { |char| Result.escaped(char) }
 
     # @api private
-    # @return [String] +text+ in UTF-8, replacing what can't be converted, so +explain+ can't raise
-    #   on mixed encodings. An encoding Ruby has no converter for (UTF-7, ISO-2022-JP-2) keeps only
-    #   its ASCII characters.
+    # @return [String] +text+ in valid UTF-8, replacing what can't be converted, so it can be
+    #   stored as JSON and +explain+ can't raise on mixed encodings. Binary text, and text in an
+    #   encoding Ruby has no converter for (UTF-7, ISO-2022-JP-2), is read as UTF-8 bytes.
     def self.utf8(text)
-      return text.scrub if text.encoding == Encoding::UTF_8
+      return text.b.force_encoding(Encoding::UTF_8).scrub if Result::AS_BYTES.include?(text.encoding)
 
       text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
     rescue EncodingError
-      text.b.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+      text.b.force_encoding(Encoding::UTF_8).scrub
     end
 
     # @api private
@@ -173,6 +173,8 @@ module PriceWaterfall
 
   # Width the price column is right-aligned to in {Result#explain}.
   Result::PRICE_WIDTH = 8
+  # Encodings whose bytes {Result.utf8} reads as UTF-8 rather than converting.
+  Result::AS_BYTES = [Encoding::UTF_8, Encoding::BINARY].freeze
   # Characters {Result#explain} writes as escapes: backslashes, control characters, line and
   # paragraph separators, the bidirectional controls that could reorder a line (U+061C,
   # U+200E-200F, U+202A-202E, U+2066-2069), zero-width characters that make two names look the

@@ -11,7 +11,14 @@ module PriceWaterfall
       attr_reader :conditions
 
       # @param conditions [Array<#call>] at least one condition; a plain callable runs as user code
+      # @raise [ConfigurationError] unless +conditions+ is a non-empty Array, so a group can't hold
+      #   with nothing to say why
       def initialize(conditions)
+        unless conditions.is_a?(Array) && !conditions.empty?
+          raise ConfigurationError, "#{self.class.name.split("::").last.downcase} needs at least one condition, " \
+                                    "got #{Reason.show(conditions)}"
+        end
+
         @conditions = conditions.dup.freeze
         @wrapped = conditions.map { |condition| Compiled.wrap(condition) }.freeze
         freeze

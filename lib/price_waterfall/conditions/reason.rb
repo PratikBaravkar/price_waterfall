@@ -132,7 +132,9 @@ module PriceWaterfall
         case value
         when Array, Set, Hash then collection(value, nested)
         when String then string(value)
-        when Symbol, Numeric, Time, true, false, nil then cut(value.inspect)
+        when Numeric then cut(number(value))
+        when Time then time(value)
+        when Symbol, true, false, nil then cut(value.inspect)
         else object(value)
         end
       rescue StandardError
@@ -140,11 +142,26 @@ module PriceWaterfall
       end
 
       # @api private
-      # @return [String] a time's +inspect+, or the class of any other object (+#<User>+); a
+      # @return [String] a Rational or BigDecimal (as conditions parse numbers to) written as a
+      #   decimal, the way step notes write numbers: +12.5+, not +(25/2)+ or +0.125e2+
+      def number(value)
+        exact = value.is_a?(Rational) || (defined?(BigDecimal) && value.is_a?(BigDecimal) && value.finite?)
+        return value.inspect unless exact
+
+        "#{"-" if value.negative?}#{Number.format(value.abs.to_r)}"
+      end
+
+      # @api private
+      # @return [String] ISO-8601, as time window notes write times, with milliseconds when the
+      #   time has a fraction of a second
+      def time(value) = value.iso8601(value.subsec.zero? ? 0 : 3)
+
+      # @api private
+      # @return [String] a time (see {.time}), or the class of any other object (+#<User>+); a
       #   BasicObject, which has no +is_a?+, is written by its class too
       def object(value)
         klass = Kernel.instance_method(:class).bind_call(value)
-        return cut(value.inspect) if klass.method_defined?(:is_a?) && value.is_a?(Time)
+        return time(value) if klass.method_defined?(:is_a?) && value.is_a?(Time)
 
         "#<#{klass.name || "anonymous"}>"
       end
@@ -177,8 +194,8 @@ module PriceWaterfall
         shown << "... #{value.size - MAX_ENTRIES} more" if value.size > MAX_ENTRIES
         "[#{shown.join(", ")}]"
       end
-      private_class_method :missing?, :gaps, :missing, :missing_entries, :not_comparable, :brief, :object,
-                           :collection, :string, :cut, :list
+      private_class_method :missing?, :gaps, :missing, :missing_entries, :not_comparable, :brief, :number, :time,
+                           :object, :collection, :string, :cut, :list
     end
   end
 end

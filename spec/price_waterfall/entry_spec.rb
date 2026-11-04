@@ -59,6 +59,17 @@ RSpec.describe PriceWaterfall::Entry do
       .to raise_error(PriceWaterfall::InvalidAmount, 'entry :customer_tier delta must be an Integer, got "1"')
   end
 
+  it "keeps a binary step name and a broken note as UTF-8, so to_h can be stored as JSON" do
+    require "json"
+    stored = described_class.new(step: "caf\xC3\xA9".b, before: 0, after: 1, note: "a\xFF")
+    expect(JSON.parse(JSON.generate(stored.to_h))).to include("step" => "café", "note" => "a\uFFFD")
+  end
+
+  it "converts a note in another encoding to UTF-8" do
+    expect(described_class.new(step: :a, before: 0, after: 1, note: "é".encode("ISO-8859-1")).note.encoding)
+      .to eq(Encoding::UTF_8)
+  end
+
   it "is read back from to_h with String keys" do
     expect(described_class.from_h(entry.to_h.transform_keys(&:to_s))).to eq(entry)
   end

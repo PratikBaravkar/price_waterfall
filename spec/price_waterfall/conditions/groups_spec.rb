@@ -77,6 +77,16 @@ RSpec.describe "PriceWaterfall::Conditions groups" do # rubocop:disable RSpec/De
       expect(PriceWaterfall::Conditions::Negation.new(never).check({}, ctx)).to eq([true, "callable did not hold"])
     end
 
+    it "rejects an empty group, which would hold without a reason" do
+      expect { PriceWaterfall::Conditions::Any.new([]) }
+        .to raise_error(PriceWaterfall::ConfigurationError, "any needs at least one condition, got []")
+    end
+
+    it "rejects conditions that are not an Array" do
+      expect { PriceWaterfall::Conditions::All.new(nil) }
+        .to raise_error(PriceWaterfall::ConfigurationError, "all needs at least one condition, got nil")
+    end
+
     it "keeps the conditions as given in its reader" do
       expect(PriceWaterfall::Conditions::All.new([never]).conditions.first).to equal(never)
     end

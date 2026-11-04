@@ -40,6 +40,12 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       expect(why({ item: "qty", gte: { ctx: "min_qty" } }, item: { qty: 4 })).to eq("ctx.min_qty is missing")
     end
 
+    it "writes numbers parsed from Strings and Floats as decimals" do
+      expect([why({ item: "qty", gte: "10" }, item: { qty: 4 }), why({ item: "qty", gte: 12.5 }, item: { qty: 4 }),
+              why({ item: "qty", between: ["1.5", 3] }, item: { qty: 4 })])
+        .to eq(["item.qty 4 < 10", "item.qty 4 < 12.5", "item.qty 4 not between [1.5, 3]"])
+    end
+
     it "names both the value and the operand when both are missing" do
       expect(why({ item: "qty", gte: { ctx: "min_qty" } })).to eq("item.qty and ctx.min_qty are missing")
     end
@@ -154,16 +160,27 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
     end
 
     it "writes simple values as they are" do
-      expect([described_class.show(:vip), described_class.show(Rational(1, 2)), described_class.show(Time.utc(2026))])
-        .to eq([":vip", "(1/2)", "2026-01-01 00:00:00 UTC"])
+      expect(%i[vip].push(7, -1.5).map { |value| described_class.show(value) }).to eq([":vip", "7", "-1.5"])
+    end
+
+    it "writes Rationals and BigDecimals as decimals, as step notes do" do
+      require "bigdecimal"
+      shown = [Rational(25, 2), Rational(-3, 2), Rational(1, 3), BigDecimal("4.5"), BigDecimal("NaN")]
+      expect(shown.map { |value| described_class.show(value) })
+        .to eq(["12.5", "-1.5", "0.3333333333333333", "4.5", "NaN"])
+    end
+
+    it "writes times in ISO-8601, as time window notes do, with milliseconds only when needed" do
+      expect([described_class.show(Time.utc(2026)), described_class.show(Time.at(Rational(4, 3), in: "+05:30"))])
+        .to eq(["2026-01-01T00:00:00Z", "1970-01-01T05:30:01.333+05:30"])
     end
 
     it "writes an object that says it is a Time, as ActiveSupport::TimeWithZone does, as a time" do
-      zoned = Class.new do
+      zoned = Class.new(Struct.new(:subsec)) do
         def is_a?(klass) = klass == Time || super
-        def inspect = "Wed, 04 Nov 2026 10:00:00 IST +05:30"
+        def iso8601(_digits) = "2026-11-04T10:00:00+05:30"
       end
-      expect(described_class.show(zoned.new)).to eq("Wed, 04 Nov 2026 10:00:00 IST +05:30")
+      expect(described_class.show(zoned.new(0))).to eq("2026-11-04T10:00:00+05:30")
     end
 
     it "writes a list inside a list as [...], so a list containing itself can't recurse" do

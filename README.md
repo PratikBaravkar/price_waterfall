@@ -216,7 +216,8 @@ black_friday.call(1000, { category: "hats" }, { customer: { group: "retail" } })
   a count). A Ruby callable condition can't say why, so its note is just `skipped (condition)` or
   `skipped (skip_if)`.
 - **Notes contain values.** Only simple values are written (Strings, numbers, Symbols, Times,
-  `true`, `false`, `nil`), cut to 40 characters; a list shows its first three entries and a count,
+  `true`, `false`, `nil`), cut to 40 characters. Numbers are written as decimals (`12.5`, as
+  conditions parse them) and times in ISO-8601, like the other notes; a list shows its first three entries and a count,
   a Hash only its size, and any other object only its class (`#<User>`), never its attributes.
   Strings such as an email address can still appear. Treat `explain` as
   internal, and if you store `to_h` (an audit trail), avoid testing personal data in data
@@ -310,13 +311,16 @@ rounding           4140  half_up to 5
   price can be traced back to the rules that made it.
 - **`to_h`** gives `cents`, `version` and every entry as plain values, ready to store as JSON for an
   audit trail. **`Result.from_h`** reads it back (Symbol or String keys) and checks it: `cents` must
-  match the entries and each `delta` must equal `after - before`, so a changed row is caught. Any
+  match the entries and each `delta` must equal `after - before`, so a changed row is caught.
+  Step names and notes are kept in UTF-8 (converted if needed), so `to_h` can always be written as
+  JSON. Any
   problem with a stored row raises `InvalidAmount`.
 - **`explain` is safe to print.** Notes and names are written as UTF-8 whatever their encoding, and
   control characters, line separators, text-direction controls, zero-width spaces and hidden tag
   characters are escaped (`\n`, `\t`, `\e`, `\u202E`, `\u200B`, `\u{E0041}`), as are backslashes, so each
   step stays on one line and a note can't colour, reorder or hide text in a terminal or log. The
-  joiners that emoji and Indic scripts need are kept.
+  joiners that emoji and Indic scripts need are kept; flags built from tag characters (🏴 for
+  Scotland) show their tags as escapes.
 - **Entries must follow on**: each starts at the price the previous one ended at, so a trace can't
   be stitched together wrongly. Results and entries are frozen and compare by value.
 
