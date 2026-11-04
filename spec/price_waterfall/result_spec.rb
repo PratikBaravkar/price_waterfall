@@ -63,6 +63,16 @@ RSpec.describe PriceWaterfall::Result do
         .to end_with('a\u202Eb\u2028c\u2029d\u2066e\u061C')
     end
 
+    it "escapes zero-width characters, so two names can't look the same" do
+      expect(described_class.new(entries: [entry("v\u200Bip", 0, 1, "a\u2060b\uFEFF")]).explain)
+        .to eq('v\u200Bip         1  a\u2060b\uFEFF')
+    end
+
+    it "escapes tag characters, which could hide text, writing them unambiguously" do
+      expect(described_class.new(entries: [entry(:base, 0, 1, "ok\u{E0041}\u{E007F}")]).explain)
+        .to end_with('ok\u{E0041}\u{E007F}')
+    end
+
     it "keeps zero-width joiners and soft hyphens, which emoji and Indic scripts need" do
       text = "\u{1F468}\u200D\u{1F469} \u0915\u094D\u200C\u0937 co\u00ADop"
       expect(described_class.new(entries: [entry(:base, 0, 1, text)]).explain).to end_with(text)
@@ -202,6 +212,21 @@ RSpec.describe PriceWaterfall::Result do
     it "rejects entries that are not an Array, without writing out what they hold" do
       expect { described_class.from_h({ entries: { email: "a@b.c" } }) }
         .to raise_error(PriceWaterfall::InvalidAmount, "result: entries must be an Array, got {1 key}")
+    end
+
+    it "rejects a bad version as InvalidAmount, like every other bad stored value" do
+      expect { described_class.from_h({ entries: [], version: 20_261_101 }) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "result: version must be a String or nil, got 20261101")
+    end
+
+    it "shortens an unknown key" do
+      expect { described_class.from_h({ entries: [], "k" * 200 => 1 }) }
+        .to raise_error(PriceWaterfall::InvalidAmount, /unknown key "k+\.\.\." \(expected/)
+    end
+
+    it "doesn't write out a Hash used as a key" do
+      expect { described_class.from_h({ entries: [], { email: "a@b.c" } => 1 }) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "result: keys must be Strings or Symbols, got {1 key}")
     end
 
     it "names missing entries" do

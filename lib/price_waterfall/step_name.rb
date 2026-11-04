@@ -28,7 +28,7 @@ module PriceWaterfall
       text = name.to_s if name.is_a?(Symbol) || name.is_a?(String)
       return "must be a non-blank Symbol or String" if text.nil?
       return "must have a valid, ASCII-compatible encoding such as UTF-8" unless readable?(text)
-      return "must be a non-blank Symbol or String" if text.strip.empty?
+      return "must be a non-blank Symbol or String" if text.match?(/\A[[:space:]]*\z/)
 
       "must not contain control characters such as line breaks" if text.match?(/[[:cntrl:]]/)
     end

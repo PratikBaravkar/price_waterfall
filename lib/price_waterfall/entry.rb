@@ -20,17 +20,25 @@ module PriceWaterfall
     # @param delta [Integer, nil] optional, as {#to_h} writes it; checked to be +after - before+, so
     #   a stored entry can be read back and a changed one is caught
     # @raise [InvalidAmount] if a price is not a non-negative Integer, +step+ / +note+ is invalid,
-    #   or +delta+ doesn't match
+    #   or +delta+ is not an Integer or doesn't match
     def initialize(step:, before:, after:, note:, delta: nil)
       raise InvalidAmount, "entry note must be a String, got #{Conditions::Reason.show(note)}" unless note.is_a?(String)
 
       step = StepName.check!(step, InvalidAmount, "entry step")
       super(step:, before: Steps::Cents.check!(before, "entry before"),
             after: Steps::Cents.check!(after, "entry after"), note: -note)
-      return if delta.nil? || delta == after - before
+      Entry.check_delta!(step, delta, after - before) unless delta.nil?
+    end
 
-      raise InvalidAmount, "entry #{step.inspect} delta #{Conditions::Reason.show(delta)} doesn't match " \
-                           "after - before (#{after - before})"
+    # @api private
+    # @raise [InvalidAmount] unless +delta+ is an Integer equal to +change+
+    def self.check_delta!(step, delta, change)
+      unless delta.is_a?(Integer)
+        raise InvalidAmount, "entry #{step.inspect} delta must be an Integer, got #{Conditions::Reason.show(delta)}"
+      end
+      return if delta == change
+
+      raise InvalidAmount, "entry #{step.inspect} delta #{delta} doesn't match after - before (#{change})"
     end
 
     # Reads an entry back from {#to_h}, with Symbol or String keys (as JSON gives them).

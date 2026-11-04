@@ -89,21 +89,25 @@
   `skipped (condition: item.qty "12" can't be compared with 10)`, `item.qty is missing`,
   `skipped (skip_if: item.net_price true is present)`. `not` passes its inner fact through; a
   failed `any` joins its branches' facts with "and", capped at three plus a count. A missing
-  operand is named (`ctx.min_qty is missing`), and both sides when both are missing
-  (`item.coupon and ctx.used are missing`). The reason is worked out only on the skip path; if
+  operand is named (`ctx.min_qty is missing`), and every side when more than one is
+  missing (`item.coupon and ctx.used are missing`, `item.qty and ctx.lo are missing`). An object
+  that says it is a Time (`ActiveSupport::TimeWithZone`) is written as a time. The reason is worked out only on the skip path; if
   it disagrees with the decision (a changing source), fails, or the condition is a callable, the
   note is just `skipped (condition)` or `skipped (skip_if)`, so writing a note never stops pricing. Values are shortened
   (each list entry on its own, so the count of the rest always shows), nested lists are written
   as `[...]`, Hashes show only their size, objects other than simple values show only their class
   (`#<User>`), and anything that can't be written safely is `#<unprintable>`. `explain` escapes
-  control characters, bidirectional controls and line separators and doubles backslashes, in
-  notes and names, keeping zero-width joiners for emoji and Indic scripts. It converts both to
+  control characters, bidirectional controls, line separators, zero-width spaces and tag
+  characters (`\u{E0041}`), and doubles backslashes, in notes and names, keeping zero-width
+  joiners for emoji and Indic scripts. It converts both to
   UTF-8 first, so mixed encodings, or one Ruby can't convert, can't make it raise.
 - `Entry.new` accepts the `delta` that `to_h` writes and checks it; `Entry.from_h` and
-  `Result.from_h` read stored results back (Symbol or String keys), checking `cents` (an Integer) against
-  the entries. Error messages shorten the values they show, as notes do. A missing value or
+  `Result.from_h` read stored results back (Symbol or String keys), checking `cents` and each `delta` (Integers)
+  against the entries. Every problem with a stored row, including a bad `version`, raises
+  `InvalidAmount`. Error messages shorten the values they show, as notes do, including key errors. A missing value or
   argument of a registered operator, or a missing bound of `between`, is named
   (`ctx.lo is missing`). `Group#conditions` and `Negation#condition` return the conditions as given.
 - Step names (in steps and entries) must be in a valid, ASCII-compatible encoding and must not
-  contain control characters such as line breaks (`PriceWaterfall::StepName`). `all`, `any` and `not` accept plain callable children, run as
+  contain control characters such as line breaks, or be only whitespace, Unicode included
+  (`PriceWaterfall::StepName`). `all`, `any` and `not` accept plain callable children, run as
   user code. Conditions return real booleans.

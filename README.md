@@ -310,10 +310,13 @@ rounding           4140  half_up to 5
   price can be traced back to the rules that made it.
 - **`to_h`** gives `cents`, `version` and every entry as plain values, ready to store as JSON for an
   audit trail. **`Result.from_h`** reads it back (Symbol or String keys) and checks it: `cents` must
-  match the entries and each `delta` must equal `after - before`, so a changed row is caught.
+  match the entries and each `delta` must equal `after - before`, so a changed row is caught. Any
+  problem with a stored row raises `InvalidAmount`.
 - **`explain` is safe to print.** Notes and names are written as UTF-8 whatever their encoding, and
-  control, format and separator characters are escaped (`\n`, `\t`, `\e`, `\u202E`), as are
-  backslashes, so each step stays on one line and a note can't colour or reorder a terminal or log.
+  control characters, line separators, text-direction controls, zero-width spaces and hidden tag
+  characters are escaped (`\n`, `\t`, `\e`, `\u202E`, `\u200B`, `\u{E0041}`), as are backslashes, so each
+  step stays on one line and a note can't colour, reorder or hide text in a terminal or log. The
+  joiners that emoji and Indic scripts need are kept.
 - **Entries must follow on**: each starts at the price the previous one ended at, so a trace can't
   be stitched together wrongly. Results and entries are frozen and compare by value.
 

@@ -18,8 +18,10 @@ module PriceWaterfall
       def check!(value, label)
         return value if value.is_a?(Integer) && !value.negative?
 
-        raise InvalidAmount, "#{label} must be a non-negative Integer of cents, got #{value.class} " \
-                             "#{Conditions::Reason.show(value)}#{hint(value)}"
+        shown = Conditions::Reason.show(value)
+        # Collections and other objects are already written with their class or size.
+        shown = "#{value.class} #{shown}" unless shown.start_with?("#<", "{", "[")
+        raise InvalidAmount, "#{label} must be a non-negative Integer of cents, got #{shown}#{hint(value)}"
       end
 
       # @api private

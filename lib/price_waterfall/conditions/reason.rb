@@ -36,10 +36,13 @@ module PriceWaterfall
       def comparison(resolver, found, operator, compared, held:, comparable:)
         operand_resolver, operand = compared
         gaps = gaps([resolver, found], compared)
-        return missing(gaps) unless gaps.empty?
+        return missing(gaps + missing_entries(operand_resolver, operand)) unless gaps.empty?
 
         subject = subject(resolver, found)
-        return missing_entry(operand_resolver, operand) || not_comparable(subject, operator, operand) unless comparable
+        unless comparable
+          entries = missing_entries(operand_resolver, operand)
+          return entries.empty? ? not_comparable(subject, operator, operand) : missing(entries)
+        end
 
         words = (held ? HELD : FAILED).fetch(operator)
         %i[present blank].include?(operator) ? "#{subject} #{words}" : "#{subject} #{words} #{show(operand)}"
@@ -76,13 +79,12 @@ module PriceWaterfall
       end
 
       # @api private
-      # @return [String, nil] "... is missing" for the first missing entry of a list operand
-      #   (+between: [{ ctx: "lo" }, 10]+), so the item isn't blamed for it
-      def missing_entry(resolver, operand)
-        return unless resolver.is_a?(Values::List) && operand.is_a?(Array)
+      # @return [Array<#call>] the missing entries of a list operand (+between: [{ ctx: "lo" }, 10]+),
+      #   named so the item isn't blamed for them
+      def missing_entries(resolver, operand)
+        return [] unless resolver.is_a?(Values::List) && operand.is_a?(Array)
 
-        entry, = resolver.entries.zip(operand).find { |part, value| missing?(part, value) }
-        entry && missing([entry])
+        gaps(*resolver.entries.zip(operand))
       end
 
       # @api private
@@ -123,17 +125,28 @@ module PriceWaterfall
       # which is cheaper than +inspect+ and keeps a model's attributes, such as an email, out of the
       # note, as a Hash's size does. A list is cut entry by entry, so the count of the rest always
       # shows; a list inside a list is written as "[...]", so a list that contains itself can't
-      # recurse. Anything that can't be written safely becomes {UNPRINTABLE}, without calling a
-      # method on it (the +when+ tests call the classes, not the value).
+      # recurse. Anything that can't be written safely becomes {UNPRINTABLE}. The +when+ tests call
+      # the classes, not the value; only +is_a?+ is asked of other objects, so a time that stands in
+      # for Time (+ActiveSupport::TimeWithZone+) is written as a time.
       def brief(value, nested:)
         case value
         when Array, Set, Hash then collection(value, nested)
         when String then string(value)
         when Symbol, Numeric, Time, true, false, nil then cut(value.inspect)
-        else "#<#{Kernel.instance_method(:class).bind_call(value).name || "anonymous"}>"
+        else object(value)
         end
       rescue StandardError
         UNPRINTABLE
+      end
+
+      # @api private
+      # @return [String] a time's +inspect+, or the class of any other object (+#<User>+); a
+      #   BasicObject, which has no +is_a?+, is written by its class too
+      def object(value)
+        klass = Kernel.instance_method(:class).bind_call(value)
+        return cut(value.inspect) if klass.method_defined?(:is_a?) && value.is_a?(Time)
+
+        "#<#{klass.name || "anonymous"}>"
       end
 
       # @api private
@@ -164,8 +177,8 @@ module PriceWaterfall
         shown << "... #{value.size - MAX_ENTRIES} more" if value.size > MAX_ENTRIES
         "[#{shown.join(", ")}]"
       end
-      private_class_method :missing?, :gaps, :missing, :missing_entry, :not_comparable, :brief, :collection, :string,
-                           :cut, :list
+      private_class_method :missing?, :gaps, :missing, :missing_entries, :not_comparable, :brief, :object,
+                           :collection, :string, :cut, :list
     end
   end
 end

@@ -49,6 +49,16 @@ RSpec.describe PriceWaterfall::Entry do
       .to raise_error(PriceWaterfall::InvalidAmount, "entry :customer_tier delta 0 doesn't match after - before (-460)")
   end
 
+  it "rejects a delta that is not an Integer, even when it is equal" do
+    expect { described_class.new(**entry.to_h, delta: -460.0) }
+      .to raise_error(PriceWaterfall::InvalidAmount, "entry :customer_tier delta must be an Integer, got -460.0")
+  end
+
+  it "says a String delta must be an Integer" do
+    expect { described_class.new(**entry.to_h, delta: "1") }
+      .to raise_error(PriceWaterfall::InvalidAmount, 'entry :customer_tier delta must be an Integer, got "1"')
+  end
+
   it "is read back from to_h with String keys" do
     expect(described_class.from_h(entry.to_h.transform_keys(&:to_s))).to eq(entry)
   end
@@ -71,6 +81,21 @@ RSpec.describe PriceWaterfall::Entry do
     it "rejects a blank step" do
       expect { described_class.new(step: " ", before: 0, after: 0, note: "") }
         .to raise_error(PriceWaterfall::InvalidAmount, 'entry step must be a non-blank Symbol or String, got " "')
+    end
+
+    it "rejects a step that is only Unicode whitespace" do
+      expect { described_class.new(step: "\u00A0", before: 0, after: 0, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentry step must be a non-blank/)
+    end
+
+    it "doesn't write the class of a price that shows its size" do
+      expect { described_class.new(step: :a, before: { a: 1, b: 2 }, after: 0, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /got \{2 keys\}\z/)
+    end
+
+    it "doesn't write the class of a price twice" do
+      expect { described_class.new(step: :a, before: Object.new, after: 0, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /got #<Object>\z/)
     end
 
     it "rejects a step name with a line break, which would break explain" do

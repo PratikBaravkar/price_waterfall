@@ -69,19 +69,35 @@ module PriceWaterfall
     #
     # @param data [Hash] +entries+ (each as {Entry#to_h}), and optionally +cents+ and +version+
     # @return [Result]
-    # @raise [InvalidAmount] if +data+ is not such a Hash, or its values are invalid or don't match
-    # @raise [ConfigurationError] if +version+ is neither a String nor +nil+
+    # @raise [InvalidAmount] if +data+ is not such a Hash, or its values (including +version+) are
+    #   invalid or don't match, so one rescue catches every bad stored row
     # @example
     #   Result.from_h(JSON.parse(stored)).explain
     def self.from_h(data)
       fields = Result.fields(data, %i[cents version entries], "result")
       raise InvalidAmount, "result: missing entries" unless fields.key?(:entries)
 
-      result = new(entries: Result.stored_entries(fields[:entries]), version: fields[:version])
-      return result unless fields.key?(:cents)
-      return result if Steps::Cents.check!(fields[:cents], "result cents") == result.cents
+      result = new(entries: Result.stored_entries(fields[:entries]), version: Result.stored_version(fields[:version]))
+      fields.key?(:cents) ? Result.check_cents!(result, fields[:cents]) : result
+    end
 
-      raise InvalidAmount, "result cents #{fields[:cents]} doesn't match its entries (#{result.cents})"
+    # @api private
+    # @return [String, nil] +version+
+    # @raise [InvalidAmount] unless it is a String or +nil+, so a bad stored row raises the same
+    #   error as any other bad value
+    def self.stored_version(version)
+      return version if version.nil? || version.is_a?(String)
+
+      raise InvalidAmount, "result: version must be a String or nil, got #{Conditions::Reason.show(version)}"
+    end
+
+    # @api private
+    # @return [Result] +result+
+    # @raise [InvalidAmount] unless +cents+ is Integer cents matching +result+'s entries
+    def self.check_cents!(result, cents)
+      return result if Steps::Cents.check!(cents, "result cents") == result.cents
+
+      raise InvalidAmount, "result cents #{cents} doesn't match its entries (#{result.cents})"
     end
 
     # @api private
@@ -110,10 +126,10 @@ module PriceWaterfall
     end
 
     # @api private
-    # @return [String] +text+ as UTF-8 (see {.utf8}), with backslashes doubled and control,
-    #   bidirectional and line-separator characters written as escapes (+\\t+, +\\u202E+), so each
-    #   step stays on one line and a note can't reorder or colour a terminal. Other format
-    #   characters are kept, since emoji and Indic scripts need the zero-width joiners.
+    # @return [String] +text+ as UTF-8 (see {.utf8}), with backslashes doubled and the characters
+    #   in {ESCAPED} written as escapes (+\\t+, +\\u202E+), so each step stays on one line and a
+    #   note can't reorder or colour a terminal or hide text. Zero-width joiners and soft hyphens
+    #   are kept, since emoji and Indic scripts need them.
     def self.escape(text) = utf8(text).gsub(Result::ESCAPED) { |char| Result.escaped(char) }
 
     # @api private
@@ -130,11 +146,12 @@ module PriceWaterfall
 
     # @api private
     # @return [String] +char+ written as an escape: +\\\\+ for a backslash, its +dump+ form for ASCII
-    #   (+\\t+, +\\e+), +\\uXXXX+ otherwise
+    #   (+\\t+, +\\e+), +\\uXXXX+ otherwise, or +\\u{XXXXX}+ above U+FFFF so it can't be misread
     def self.escaped(char)
       return "\\\\" if char == "\\"
+      return char.dump[1..-2] if char.ascii_only?
 
-      char.ascii_only? ? char.dump[1..-2] : format("\\u%04X", char.ord)
+      char.ord > 0xFFFF ? format("\\u{%X}", char.ord) : format("\\u%04X", char.ord)
     end
 
     # @api private
@@ -157,7 +174,11 @@ module PriceWaterfall
   # Width the price column is right-aligned to in {Result#explain}.
   Result::PRICE_WIDTH = 8
   # Characters {Result#explain} writes as escapes: backslashes, control characters, line and
-  # paragraph separators, and the bidirectional controls that could reorder a line (U+061C,
-  # U+200E-200F, U+202A-202E, U+2066-2069).
-  Result::ESCAPED = /[\\[:cntrl:]\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/
+  # paragraph separators, the bidirectional controls that could reorder a line (U+061C,
+  # U+200E-200F, U+202A-202E, U+2066-2069), zero-width characters that make two names look the
+  # same (U+200B, U+2060, U+FEFF) and tag characters that can hide text (U+E0000-E007F).
+  Result::ESCAPED = /
+    [\\[:cntrl:]\p{Zl}\p{Zp}\u061C\u200B\u200E\u200F\u202A-\u202E]
+    | [\u2060\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]
+  /x
 end

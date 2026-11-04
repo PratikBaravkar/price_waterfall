@@ -61,6 +61,15 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       expect(why({ item: "tier", eq: { ctx: "tier" } }, item: { tier: "gold" })).to eq("ctx.tier is missing")
     end
 
+    it "names a missing bound of between: along with a missing value" do
+      expect(why({ item: "qty", between: [{ ctx: "lo" }, 10] })).to eq("item.qty and ctx.lo are missing")
+    end
+
+    it "names both missing bounds of between:" do
+      expect(why({ item: "q", between: [{ ctx: "lo" }, { ctx: "hi" }] }, item: { q: 4 }))
+        .to eq("ctx.lo and ctx.hi are missing")
+    end
+
     it "names a missing bound of between: instead of blaming the value" do
       expect(why({ item: "q", between: [{ ctx: "lo" }, 10] }, item: { q: 4 })).to eq("ctx.lo is missing")
     end
@@ -147,6 +156,14 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
     it "writes simple values as they are" do
       expect([described_class.show(:vip), described_class.show(Rational(1, 2)), described_class.show(Time.utc(2026))])
         .to eq([":vip", "(1/2)", "2026-01-01 00:00:00 UTC"])
+    end
+
+    it "writes an object that says it is a Time, as ActiveSupport::TimeWithZone does, as a time" do
+      zoned = Class.new do
+        def is_a?(klass) = klass == Time || super
+        def inspect = "Wed, 04 Nov 2026 10:00:00 IST +05:30"
+      end
+      expect(described_class.show(zoned.new)).to eq("Wed, 04 Nov 2026 10:00:00 IST +05:30")
     end
 
     it "writes a list inside a list as [...], so a list containing itself can't recurse" do
