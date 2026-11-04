@@ -58,9 +58,19 @@ RSpec.describe PriceWaterfall::Result do
         .to eq(["base               1  é", "rabais_été         1  \uFFFD"])
     end
 
-    it "escapes format and separator characters, which could reorder or break a line" do
-      expect(described_class.new(entries: [entry(:base, 0, 1, "a\u202Eb\u2028c\u2029")]).explain)
-        .to end_with('a\u202Eb\u2028c\u2029')
+    it "escapes bidirectional controls and separators, which could reorder or break a line" do
+      expect(described_class.new(entries: [entry(:base, 0, 1, "a\u202Eb\u2028c\u2029d\u2066e\u061C")]).explain)
+        .to end_with('a\u202Eb\u2028c\u2029d\u2066e\u061C')
+    end
+
+    it "keeps zero-width joiners and soft hyphens, which emoji and Indic scripts need" do
+      text = "\u{1F468}\u200D\u{1F469} \u0915\u094D\u200C\u0937 co\u00ADop"
+      expect(described_class.new(entries: [entry(:base, 0, 1, text)]).explain).to end_with(text)
+    end
+
+    it "writes a note in an encoding Ruby can't convert, keeping its ASCII" do
+      expect(described_class.new(entries: [entry(:base, 0, 1, (+"ab\xFF").force_encoding("UTF-7"))]).explain)
+        .to end_with("ab\uFFFD")
     end
 
     it "doubles backslashes, so a literal \\n can't pass for an escaped line break" do
@@ -189,9 +199,24 @@ RSpec.describe PriceWaterfall::Result do
         .to raise_error(PriceWaterfall::InvalidAmount, /\Aresult: unknown key "total"/)
     end
 
-    it "rejects entries that are not an Array" do
-      expect { described_class.from_h({ entries: {} }) }
-        .to raise_error(PriceWaterfall::InvalidAmount, "result: entries must be an Array, got {}")
+    it "rejects entries that are not an Array, without writing out what they hold" do
+      expect { described_class.from_h({ entries: { email: "a@b.c" } }) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "result: entries must be an Array, got {1 key}")
+    end
+
+    it "names missing entries" do
+      expect { described_class.from_h({ cents: 0 }) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "result: missing entries")
+    end
+
+    it "rejects cents that are not an Integer, even when they read the same" do
+      expect { described_class.from_h(result.to_h.merge(cents: "4140")) }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aresult cents must be a non-negative Integer of cents/)
+    end
+
+    it "shortens a long value in an error" do
+      expect { described_class.from_h({ entries: [entries.first.to_h.merge(step: "\n#{"x" * 100}")] }) }
+        .to raise_error(PriceWaterfall::InvalidAmount, /got "\\nx+\.\.\."\z/)
     end
 
     it "rejects something that is not a Hash" do

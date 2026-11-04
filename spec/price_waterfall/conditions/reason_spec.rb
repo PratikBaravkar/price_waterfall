@@ -40,8 +40,12 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       expect(why({ item: "qty", gte: { ctx: "min_qty" } }, item: { qty: 4 })).to eq("ctx.min_qty is missing")
     end
 
-    it "names a missing value before a missing operand" do
-      expect(why({ item: "qty", gte: { ctx: "min_qty" } })).to eq("item.qty is missing")
+    it "names both the value and the operand when both are missing" do
+      expect(why({ item: "qty", gte: { ctx: "min_qty" } })).to eq("item.qty and ctx.min_qty are missing")
+    end
+
+    it "names both sides of an eq: that holds only because both are missing" do
+      expect(why({ item: "coupon", eq: { ctx: "used" } })).to eq("item.coupon and ctx.used are missing")
     end
 
     it "explains a BasicObject value by its class, without calling methods on it" do
@@ -103,6 +107,12 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
     it "says the value of an operator is missing, as comparisons do" do
       expect(why({ ctx: "customer", op: "vip" }, operators: { vip: ->(customer, _arg) { customer } }))
         .to eq("ctx.customer is missing")
+    end
+
+    it "names a missing argument, as comparisons name a missing operand" do
+      over = { over: ->(spend, limit) { limit && spend > limit } }
+      expect(why({ ctx: "spend", op: "over", arg: { ctx: "limit" } }, ctx: { spend: 150 }, operators: over))
+        .to eq("ctx.limit is missing")
     end
 
     it "explains an operator that held, with its argument" do

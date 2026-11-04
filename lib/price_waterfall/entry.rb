@@ -22,15 +22,15 @@ module PriceWaterfall
     # @raise [InvalidAmount] if a price is not a non-negative Integer, +step+ / +note+ is invalid,
     #   or +delta+ doesn't match
     def initialize(step:, before:, after:, note:, delta: nil)
-      raise InvalidAmount, "entry note must be a String, got #{note.inspect}" unless note.is_a?(String)
+      raise InvalidAmount, "entry note must be a String, got #{Conditions::Reason.show(note)}" unless note.is_a?(String)
 
       step = StepName.check!(step, InvalidAmount, "entry step")
       super(step:, before: Steps::Cents.check!(before, "entry before"),
             after: Steps::Cents.check!(after, "entry after"), note: -note)
       return if delta.nil? || delta == after - before
 
-      raise InvalidAmount, "entry #{step.inspect} delta #{delta.inspect} doesn't match after - before " \
-                           "(#{after - before})"
+      raise InvalidAmount, "entry #{step.inspect} delta #{Conditions::Reason.show(delta)} doesn't match " \
+                           "after - before (#{after - before})"
     end
 
     # Reads an entry back from {#to_h}, with Symbol or String keys (as JSON gives them).

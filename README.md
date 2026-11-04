@@ -110,7 +110,7 @@ rejected when the step is built, so a typo can't apply a discount to everyone.
 
 ```ruby
 promo = PriceWaterfall::Steps::Percent.new(:promo, 10, skip_if: ->(item, _ctx) { item[:net_price] })
-promo.call(1000, { net_price: true }, {}) # => [1000, "skipped (condition)"]
+promo.call(1000, { net_price: true }, {}) # => [1000, "skipped (skip_if)"]
 ```
 
 ### Errors
@@ -175,7 +175,7 @@ PriceWaterfall::Resolver.build({ "value" => { "min" => 1 } }).call({}, {}) # => 
 - Keep sources and operators cheap and free of side effects: when a data condition skips a step,
   it runs once more to write the note, so a source that queries a database runs twice for that
   step. If that second run gives a different answer or raises, the step still skips, with the
-  note `skipped (condition)`.
+  note `skipped (condition)` or `skipped (skip_if)`.
 
 > **Build `item` and `ctx` yourself.** Data paths and conditions read whatever these Hashes
 > contain, so never pass request params straight in (`ctx = params.to_h`): a customer could add
@@ -213,7 +213,8 @@ black_friday.call(1000, { category: "hats" }, { customer: { group: "retail" } })
   (`item.qty "12" can't be compared with 10`), or `item.qty is missing`. `skip_if:` says what
   matched (`skipped (skip_if: item.net_price true is present)`). `all`, `any` and `not` pass these
   facts on: a failed `any` lists why each branch failed, joined with "and" (the first three, then
-  a count). A Ruby callable condition can't say why, so its note stays `skipped (condition)`.
+  a count). A Ruby callable condition can't say why, so its note is just `skipped (condition)` or
+  `skipped (skip_if)`.
 - **Notes contain values.** Only simple values are written (Strings, numbers, Symbols, Times,
   `true`, `false`, `nil`), cut to 40 characters; a list shows its first three entries and a count,
   a Hash only its size, and any other object only its class (`#<User>`), never its attributes.

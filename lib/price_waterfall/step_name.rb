@@ -19,7 +19,7 @@ module PriceWaterfall
       problem = problem(name)
       return name.to_sym unless problem
 
-      raise error, "#{label} #{problem}, got #{name.inspect}"
+      raise error, "#{label} #{problem}, got #{Conditions::Reason.show(name)}"
     end
 
     # @param name [Object]

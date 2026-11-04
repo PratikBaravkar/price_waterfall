@@ -13,9 +13,11 @@ module PriceWaterfall
     #
     # Steps are frozen on creation and keep no state between calls, so they are thread-safe.
     class Step
-      # Note recorded when a callable +condition:+ / +skip_if:+ skips the step; a data condition
+      # Note recorded when a callable +condition:+ skips the step; a data condition
       # says why instead (+skipped (condition: item.qty 4 < 10)+).
       SKIPPED = "skipped (condition)"
+      # Note recorded when a callable +skip_if:+ skips the step.
+      SKIPPED_IF = "skipped (skip_if)"
 
       # @return [Symbol]
       attr_reader :name

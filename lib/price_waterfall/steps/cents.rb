@@ -19,7 +19,7 @@ module PriceWaterfall
         return value if value.is_a?(Integer) && !value.negative?
 
         raise InvalidAmount, "#{label} must be a non-negative Integer of cents, got #{value.class} " \
-                             "#{value.inspect}#{hint(value)}"
+                             "#{Conditions::Reason.show(value)}#{hint(value)}"
       end
 
       # @api private

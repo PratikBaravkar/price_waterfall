@@ -32,11 +32,11 @@ module PriceWaterfall
       # @param held [Boolean] whether the comparison held
       # @param comparable [Boolean] whether the two could be compared at all
       # @return [String] e.g. +item.qty 4 < 10+, +item.qty "12" can't be compared with 10+,
-      #   +item.qty is missing+, +ctx.min_qty is missing+
+      #   +ctx.min_qty is missing+, +item.coupon and ctx.used are missing+
       def comparison(resolver, found, operator, compared, held:, comparable:)
         operand_resolver, operand = compared
-        return missing(resolver) if missing?(resolver, found)
-        return missing(operand_resolver) if missing?(operand_resolver, operand)
+        gaps = gaps([resolver, found], compared)
+        return missing(gaps) unless gaps.empty?
 
         subject = subject(resolver, found)
         return missing_entry(operand_resolver, operand) || not_comparable(subject, operator, operand) unless comparable
@@ -48,11 +48,15 @@ module PriceWaterfall
       # @param resolver [#call] what was read
       # @param found [Object] the value read
       # @param name [Symbol] the registered operator
-      # @param arg [Object] its argument, if any
+      # @param given [Array(#call, Object)] the argument's resolver and its value (+nil+ when none)
       # @param held [Boolean] whether the operator returned a truthy value
-      # @return [String] e.g. +ctx.spend 150 is over 100+, +ctx.customer is missing+
-      def operator(resolver, found, name, arg, held:)
-        return missing(resolver) if missing?(resolver, found)
+      # @return [String] e.g. +ctx.spend 150 is over 100+, +ctx.customer is missing+,
+      #   +ctx.limit is missing+
+      def operator(resolver, found, name, given, held:)
+        gaps = gaps([resolver, found], given)
+        return missing(gaps) unless gaps.empty?
+
+        arg = given.last
 
         "#{subject(resolver, found)} #{held ? "is" : "is not"} #{name}#{" #{show(arg)}" unless arg.nil?}"
       end
@@ -62,7 +66,14 @@ module PriceWaterfall
       def missing?(resolver, value) = nil.equal?(value) && !resolver.is_a?(Values::Literal)
 
       # @api private
-      def missing(resolver) = "#{label(resolver)} is missing"
+      # @return [Array<#call>] the resolvers, of +[resolver, value]+ pairs, whose value is missing
+      def gaps(*pairs) = pairs.select { |resolver, value| missing?(resolver, value) }.map(&:first)
+
+      # @api private
+      # @param resolvers [Array<#call>] one or more resolvers whose values are missing
+      def missing(resolvers)
+        "#{resolvers.map { |resolver| label(resolver) }.join(" and ")} #{resolvers.one? ? "is" : "are"} missing"
+      end
 
       # @api private
       # @return [String, nil] "... is missing" for the first missing entry of a list operand
@@ -71,7 +82,7 @@ module PriceWaterfall
         return unless resolver.is_a?(Values::List) && operand.is_a?(Array)
 
         entry, = resolver.entries.zip(operand).find { |part, value| missing?(part, value) }
-        entry && missing(entry)
+        entry && missing([entry])
       end
 
       # @api private
@@ -153,8 +164,8 @@ module PriceWaterfall
         shown << "... #{value.size - MAX_ENTRIES} more" if value.size > MAX_ENTRIES
         "[#{shown.join(", ")}]"
       end
-      private_class_method :missing?, :missing, :missing_entry, :not_comparable, :brief, :collection, :string, :cut,
-                           :list
+      private_class_method :missing?, :gaps, :missing, :missing_entry, :not_comparable, :brief, :collection, :string,
+                           :cut, :list
     end
   end
 end

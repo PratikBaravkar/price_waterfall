@@ -36,12 +36,12 @@ module PriceWaterfall
       # @param item [Object]
       # @param ctx [Object]
       # @return [Array(Boolean, String)] the result of {#call}, and why, e.g.
-      #   +ctx.customer {2 keys} is not is_vip+
+      #   +ctx.customer #<Customer> is not is_vip+
       def check(item, ctx)
         found = value.call(item, ctx)
         given = arg.call(item, ctx)
         held = holds?(found, given)
-        [held, Reason.operator(value, found, name, given, held:)]
+        [held, Reason.operator(value, found, name, [arg, given], held:)]
       end
 
       private

@@ -89,17 +89,20 @@
   `skipped (condition: item.qty "12" can't be compared with 10)`, `item.qty is missing`,
   `skipped (skip_if: item.net_price true is present)`. `not` passes its inner fact through; a
   failed `any` joins its branches' facts with "and", capped at three plus a count. A missing
-  operand is named (`ctx.min_qty is missing`). The reason is worked out only on the skip path; if
+  operand is named (`ctx.min_qty is missing`), and both sides when both are missing
+  (`item.coupon and ctx.used are missing`). The reason is worked out only on the skip path; if
   it disagrees with the decision (a changing source), fails, or the condition is a callable, the
-  note stays `skipped (condition)`, so writing a note never stops pricing. Values are shortened
+  note is just `skipped (condition)` or `skipped (skip_if)`, so writing a note never stops pricing. Values are shortened
   (each list entry on its own, so the count of the rest always shows), nested lists are written
   as `[...]`, Hashes show only their size, objects other than simple values show only their class
   (`#<User>`), and anything that can't be written safely is `#<unprintable>`. `explain` escapes
-  every control, format and line-separator character and doubles backslashes, in notes and names,
-  after converting both to UTF-8, so mixed encodings can't make it raise.
+  control characters, bidirectional controls and line separators and doubles backslashes, in
+  notes and names, keeping zero-width joiners for emoji and Indic scripts. It converts both to
+  UTF-8 first, so mixed encodings, or one Ruby can't convert, can't make it raise.
 - `Entry.new` accepts the `delta` that `to_h` writes and checks it; `Entry.from_h` and
-  `Result.from_h` read stored results back (Symbol or String keys), checking `cents` against the
-  entries. A missing value of a registered operator, or a missing bound of `between`, is named
+  `Result.from_h` read stored results back (Symbol or String keys), checking `cents` (an Integer) against
+  the entries. Error messages shorten the values they show, as notes do. A missing value or
+  argument of a registered operator, or a missing bound of `between`, is named
   (`ctx.lo is missing`). `Group#conditions` and `Negation#condition` return the conditions as given.
 - Step names (in steps and entries) must be in a valid, ASCII-compatible encoding and must not
   contain control characters such as line breaks (`PriceWaterfall::StepName`). `all`, `any` and `not` accept plain callable children, run as

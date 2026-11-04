@@ -22,7 +22,7 @@ module PriceWaterfall
     # @raise [ConfigurationError] if +version+ is neither a String nor +nil+
     def initialize(entries:, version: nil)
       unless version.nil? || version.is_a?(String)
-        raise ConfigurationError, "version must be a String or nil, got #{version.inspect}"
+        raise ConfigurationError, "version must be a String or nil, got #{Conditions::Reason.show(version)}"
       end
 
       super(entries: Result.chain!(entries), version: version && -version)
@@ -75,16 +75,21 @@ module PriceWaterfall
     #   Result.from_h(JSON.parse(stored)).explain
     def self.from_h(data)
       fields = Result.fields(data, %i[cents version entries], "result")
-      result = new(entries: Result.stored_entries(fields[:entries]), version: fields[:version])
-      return result if !fields.key?(:cents) || fields[:cents] == result.cents
+      raise InvalidAmount, "result: missing entries" unless fields.key?(:entries)
 
-      raise InvalidAmount, "result cents #{fields[:cents].inspect} doesn't match its entries (#{result.cents})"
+      result = new(entries: Result.stored_entries(fields[:entries]), version: fields[:version])
+      return result unless fields.key?(:cents)
+      return result if Steps::Cents.check!(fields[:cents], "result cents") == result.cents
+
+      raise InvalidAmount, "result cents #{fields[:cents]} doesn't match its entries (#{result.cents})"
     end
 
     # @api private
     # @return [Array<Entry>] the stored entries, each read with {Entry.from_h}
     def self.stored_entries(entries)
-      raise InvalidAmount, "result: entries must be an Array, got #{entries.inspect}" unless entries.is_a?(Array)
+      unless entries.is_a?(Array)
+        raise InvalidAmount, "result: entries must be an Array, got #{Conditions::Reason.show(entries)}"
+      end
 
       entries.each_with_index.map { |entry, index| Entry.from_h(entry, at: "result.entries[#{index}]") }
     end
@@ -97,7 +102,7 @@ module PriceWaterfall
     # @return [Hash{Symbol => Object}] +data+'s entries with Symbol keys
     # @raise [InvalidAmount] unless +data+ is a Hash with only the +allowed+ keys
     def self.fields(data, allowed, at)
-      raise InvalidAmount, "#{at} must be a Hash, got #{data.inspect}" unless data.is_a?(Hash)
+      raise InvalidAmount, "#{at} must be a Hash, got #{Conditions::Reason.show(data)}" unless data.is_a?(Hash)
 
       Keys.read(data, allowed, at)
     rescue ConfigurationError => e
@@ -105,15 +110,22 @@ module PriceWaterfall
     end
 
     # @api private
-    # @return [String] +text+ as UTF-8 (whatever it was in, replacing what can't be converted, so
-    #   +explain+ can't raise on mixed encodings), with backslashes doubled and control, format
-    #   and separator characters written as escapes (+\\t+, +\\u202E+), so each step stays on one
-    #   line and a note can't reorder or colour a terminal
-    def self.escape(text)
-      utf8 = if text.encoding == Encoding::UTF_8 then text.scrub
-             else text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
-             end
-      utf8.gsub(/[\\[:cntrl:]\p{Cf}\p{Zl}\p{Zp}]/) { |char| Result.escaped(char) }
+    # @return [String] +text+ as UTF-8 (see {.utf8}), with backslashes doubled and control,
+    #   bidirectional and line-separator characters written as escapes (+\\t+, +\\u202E+), so each
+    #   step stays on one line and a note can't reorder or colour a terminal. Other format
+    #   characters are kept, since emoji and Indic scripts need the zero-width joiners.
+    def self.escape(text) = utf8(text).gsub(Result::ESCAPED) { |char| Result.escaped(char) }
+
+    # @api private
+    # @return [String] +text+ in UTF-8, replacing what can't be converted, so +explain+ can't raise
+    #   on mixed encodings. An encoding Ruby has no converter for (UTF-7, ISO-2022-JP-2) keeps only
+    #   its ASCII characters.
+    def self.utf8(text)
+      return text.scrub if text.encoding == Encoding::UTF_8
+
+      text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+    rescue EncodingError
+      text.b.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
     end
 
     # @api private
@@ -129,7 +141,7 @@ module PriceWaterfall
     # @return [Array<Entry>] +entries+ as a frozen Array, checked to follow on from each other
     def self.chain!(entries)
       unless entries.is_a?(Array) && entries.all?(Entry)
-        raise InvalidAmount, "entries must be an Array of PriceWaterfall::Entry, got #{entries.inspect}"
+        raise InvalidAmount, "entries must be an Array of PriceWaterfall::Entry, got #{Conditions::Reason.show(entries)}"
       end
 
       entries.each_cons(2) do |previous, entry|
@@ -144,4 +156,8 @@ module PriceWaterfall
 
   # Width the price column is right-aligned to in {Result#explain}.
   Result::PRICE_WIDTH = 8
+  # Characters {Result#explain} writes as escapes: backslashes, control characters, line and
+  # paragraph separators, and the bidirectional controls that could reorder a line (U+061C,
+  # U+200E-200F, U+202A-202E, U+2066-2069).
+  Result::ESCAPED = /[\\[:cntrl:]\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/
 end

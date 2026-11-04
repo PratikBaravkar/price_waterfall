@@ -262,7 +262,7 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
       it "skips when unless: is truthy" do
         step = step_class.new(:promo, skip_if: ->(_item, ctx) { ctx[:staff] })
-        expect(step.call(10, {}, { staff: true })).to eq([10, "skipped (condition)"])
+        expect(step.call(10, {}, { staff: true })).to eq([10, "skipped (skip_if)"])
       end
 
       it "runs when unless: is falsy" do
@@ -272,7 +272,7 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
       it "skips when if: passes but unless: matches" do
         step = step_class.new(:promo, condition: true, skip_if: true)
-        expect(step.call(10, {}, {})).to eq([10, "skipped (condition)"])
+        expect(step.call(10, {}, {})).to eq([10, "skipped (skip_if)"])
       end
 
       it "accepts a literal false condition" do
