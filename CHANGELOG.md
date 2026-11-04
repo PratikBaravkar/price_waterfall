@@ -93,8 +93,9 @@
   it disagrees with the decision (a changing source), fails, or the condition is a callable, the
   note stays `skipped (condition)`, so writing a note never stops pricing. Values are shortened
   (each list entry on its own, so the count of the rest always shows), nested lists are written
-  as `[...]`, Hashes show only their size, and anything that can't be written safely is
-  `#<unprintable>`. `explain` escapes line breaks in notes.
-- Step names (in steps and entries) must not contain control characters such as line breaks
-  (`PriceWaterfall::StepName`). `all`, `any` and `not` accept plain callable children, run as
+  as `[...]`, Hashes show only their size, objects other than simple values show only their class
+  (`#<User>`), and anything that can't be written safely is `#<unprintable>`. `explain` escapes
+  every control character in notes.
+- Step names (in steps and entries) must be in a valid, ASCII-compatible encoding and must not
+  contain control characters such as line breaks (`PriceWaterfall::StepName`). `all`, `any` and `not` accept plain callable children, run as
   user code. Conditions return real booleans.

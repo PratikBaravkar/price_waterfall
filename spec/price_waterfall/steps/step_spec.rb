@@ -18,7 +18,12 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
     it "rejects a name with an invalid encoding" do
       expect { step_class.new("bad\xFF") }
-        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name must have a valid encoding/)
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name must have a valid, ASCII-compatible encoding/)
+    end
+
+    it "rejects a name in an encoding that isn't ASCII-compatible" do
+      expect { step_class.new("ab".encode("UTF-16LE")) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name must have a valid, ASCII-compatible encoding/)
     end
 
     it "reports an unexpected error while building as ConfigurationError naming the step" do

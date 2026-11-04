@@ -12,7 +12,7 @@ module PriceWaterfall
 
       # @param conditions [Array<#call>] at least one condition; a plain callable runs as user code
       def initialize(conditions)
-        @conditions = conditions.map { |condition| Group.wrap(condition) }.freeze
+        @conditions = conditions.map { |condition| Compiled.wrap(condition) }.freeze
         freeze
       end
 
@@ -32,10 +32,6 @@ module PriceWaterfall
         end
         [!settles_on, Reason.join(reasons)]
       end
-
-      # @api private
-      # @return [#call] +condition+, or a plain callable wrapped so what it raises is user code
-      def self.wrap(condition) = condition.is_a?(Builtin) ? condition : UserCode::Callable.new(condition)
     end
   end
 end

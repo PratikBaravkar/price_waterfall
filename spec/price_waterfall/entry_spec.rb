@@ -72,7 +72,12 @@ RSpec.describe PriceWaterfall::Entry do
 
     it "rejects a step name with an invalid encoding" do
       expect { described_class.new(step: "\xFF", before: 0, after: 0, note: "") }
-        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentry step must have a valid encoding/)
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentry step must have a valid, ASCII-compatible encoding/)
+    end
+
+    it "rejects a step name in an encoding that isn't ASCII-compatible" do
+      expect { described_class.new(step: "ab".encode("UTF-16LE"), before: 0, after: 0, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /ASCII-compatible/)
     end
 
     it "rejects a step of another type" do

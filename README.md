@@ -214,8 +214,10 @@ black_friday.call(1000, { category: "hats" }, { customer: { group: "retail" } })
   matched (`skipped (skip_if: item.net_price true is present)`). `all`, `any` and `not` pass these
   facts on: a failed `any` lists why each branch failed, joined with "and" (the first three, then
   a count). A Ruby callable condition can't say why, so its note stays `skipped (condition)`.
-- **Notes contain values.** Long lists are cut short, other values to 40 characters, and a Hash
-  shows only its size, but Strings such as an email address can still appear. Treat `explain` as
+- **Notes contain values.** Only simple values are written (Strings, numbers, Symbols, Times,
+  `true`, `false`, `nil`), cut to 40 characters; a list shows its first three entries and a count,
+  a Hash only its size, and any other object only its class (`#<User>`), never its attributes.
+  Strings such as an email address can still appear. Treat `explain` as
   internal, and if you store `to_h` (an audit trail), avoid testing personal data in data
   conditions or keep those results under the same rules as the data itself.
 
@@ -303,6 +305,8 @@ rounding           4140  half_up to 5
   price can be traced back to the rules that made it.
 - **`to_h`** gives `cents`, `version` and every entry as plain values, ready to store as JSON for an
   audit trail.
+- **`explain` escapes control characters** in notes (`\n`, `\t`, `\e`), so each step stays on one
+  line and a note can't send escape codes to a terminal or log. Step names can't contain them.
 - **Entries must follow on**: each starts at the price the previous one ended at, so a trace can't
   be stitched together wrongly. Results and entries are frozen and compare by value.
 

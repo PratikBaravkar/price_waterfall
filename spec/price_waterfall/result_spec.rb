@@ -46,6 +46,23 @@ RSpec.describe PriceWaterfall::Result do
       expect(broken.explain).to eq('base         1  line one\nline two\r')
     end
 
+    it "escapes every control character, so a note can't send terminal codes" do
+      coloured = described_class.new(entries: [entry(:base, 0, 1, "a\tb\e[31m")])
+      expect(coloured.explain).to eq('base         1  a\tb\e[31m')
+    end
+
+    it "keeps non-ASCII text in a note" do
+      expect(described_class.new(entries: [entry(:base, 0, 1, "réduction")]).explain).to end_with("réduction")
+    end
+
+    it "writes a note with a broken encoding without raising" do
+      expect(described_class.new(entries: [entry(:base, 0, 1, "a\xFF")]).explain).to end_with("a\uFFFD")
+    end
+
+    it "writes a note in an ASCII-incompatible encoding as UTF-8" do
+      expect(described_class.new(entries: [entry(:base, 0, 1, "ab".encode("UTF-16LE"))]).explain).to end_with("ab")
+    end
+
     it "is empty without entries" do
       expect(described_class.new(entries: []).explain).to eq("")
     end
@@ -113,6 +130,11 @@ RSpec.describe PriceWaterfall::Result do
     it "validates with too" do
       expect { result.with(version: :v2) }.to raise_error(PriceWaterfall::ConfigurationError)
     end
+  end
+
+  it "rejects changing cents, which comes from the entries" do
+    expect { result.with(cents: 1) }
+      .to raise_error(PriceWaterfall::InvalidAmount, "result can't change cents; change entries or version")
   end
 
   it "replaces the version with with" do

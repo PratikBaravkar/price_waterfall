@@ -44,8 +44,21 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       expect(why({ item: "qty", gte: { ctx: "min_qty" } })).to eq("item.qty is missing")
     end
 
-    it "explains a BasicObject value without calling methods on it" do
-      expect(why({ ctx: "o", eq: 1 }, ctx: { o: BasicObject.new })).to eq("ctx.o #<unprintable> != 1")
+    it "explains a BasicObject value by its class, without calling methods on it" do
+      expect(why({ ctx: "o", eq: 1 }, ctx: { o: BasicObject.new })).to eq("ctx.o #<BasicObject> != 1")
+    end
+
+    it "says a present: test that couldn't run can't be checked" do
+      expect(why({ ctx: "o", present: true }, ctx: { o: BasicObject.new }))
+        .to eq("ctx.o #<BasicObject> can't be checked")
+    end
+
+    it "names a missing operand of eq: even though nil can be compared" do
+      expect(why({ item: "tier", eq: { ctx: "tier" } }, item: { tier: "gold" })).to eq("ctx.tier is missing")
+    end
+
+    it "names a missing list of not_in:" do
+      expect(why({ item: "c", not_in: { ctx: "blocked" } }, item: { c: "a" })).to eq("ctx.blocked is missing")
     end
 
     it "returns a real boolean when the value's == returns something truthy" do
@@ -97,8 +110,19 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       expect([described_class.show({}), described_class.show({ a: 1, b: 2 })]).to eq(["{0 keys}", "{2 keys}"])
     end
 
-    it "cuts a long value short" do
-      expect(described_class.show("x" * 100)).to eq(%("#{"x" * 36}...))
+    it "cuts a long String short, keeping its closing quote" do
+      expect(described_class.show("x" * 100)).to eq(%("#{"x" * 35}..."))
+    end
+
+    it "writes an object other than a simple value as its class, not its attributes" do
+      user = Struct.new(:email).new("someone@example.com")
+      stub_const("User", user.class)
+      expect(described_class.show(user)).to eq("#<User>")
+    end
+
+    it "writes simple values as they are" do
+      expect([described_class.show(:vip), described_class.show(Rational(1, 2)), described_class.show(Time.utc(2026))])
+        .to eq([":vip", "(1/2)", "2026-01-01 00:00:00 UTC"])
     end
 
     it "writes a list inside a list as [...], so a list containing itself can't recurse" do
@@ -111,12 +135,12 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       expect(described_class.join(%w[a b c d e])).to eq("a and b and c and 2 more")
     end
 
-    it "writes a placeholder when inspect raises" do
-      expect(described_class.show(Class.new { def inspect = raise("no") }.new)).to eq("#<unprintable>")
+    it "never calls inspect on another object" do
+      expect(described_class.show(Class.new { def inspect = raise("no") }.new)).to eq("#<anonymous>")
     end
 
-    it "writes a placeholder for a BasicObject, calling nothing on it" do
-      expect(described_class.show(BasicObject.new)).to eq("#<unprintable>")
+    it "writes a placeholder when a value can't be written safely" do
+      expect(described_class.show(Class.new(Hash) { def size = raise("no") }.new)).to eq("#<unprintable>")
     end
 
     it "always shows how many more entries a long list has" do
@@ -125,7 +149,7 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
     end
 
     it "cuts each long entry of a list on its own" do
-      expect(described_class.show(["x" * 100])).to eq(%(["#{"x" * 36}...]))
+      expect(described_class.show(["x" * 100])).to eq(%(["#{"x" * 35}..."]))
     end
 
     it "cuts a long String before writing it" do

@@ -115,12 +115,7 @@ module PriceWaterfall
 
       private
 
-      def build_name(name)
-        problem = StepName.problem(name)
-        return name.to_sym unless problem
-
-        raise ConfigurationError, "step name #{problem}, got #{name.inspect}"
-      end
+      def build_name(name) = StepName.check!(name, ConfigurationError, "step name")
 
       # @return [Hash] the registered sources, used while subclasses build their inputs
       attr_reader :sources

@@ -11,7 +11,7 @@ module PriceWaterfall
 
       # @param condition [#call] a plain callable runs as user code
       def initialize(condition)
-        @condition = Group.wrap(condition)
+        @condition = Compiled.wrap(condition)
         freeze
       end
 

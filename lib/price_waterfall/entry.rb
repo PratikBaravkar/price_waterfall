@@ -21,18 +21,9 @@ module PriceWaterfall
     def initialize(step:, before:, after:, note:)
       raise InvalidAmount, "entry note must be a String, got #{note.inspect}" unless note.is_a?(String)
 
-      super(step: Entry.step_name(step), before: Steps::Cents.check!(before, "entry before"),
-            after: Steps::Cents.check!(after, "entry after"), note: note.frozen? ? note : note.dup.freeze)
-    end
-
-    # @api private
-    # @return [Symbol]
-    # @raise [InvalidAmount] unless +step+ follows {StepName}
-    def self.step_name(step)
-      problem = StepName.problem(step)
-      return step.to_sym unless problem
-
-      raise InvalidAmount, "entry step #{problem}, got #{step.inspect}"
+      step = StepName.check!(step, InvalidAmount, "entry step")
+      super(step:, before: Steps::Cents.check!(before, "entry before"),
+            after: Steps::Cents.check!(after, "entry after"), note: -note)
     end
 
     # Ruby 3.2's +Data#with+ skips +initialize+; build through +new+ so it is validated too.

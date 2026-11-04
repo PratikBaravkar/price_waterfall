@@ -12,6 +12,10 @@ module PriceWaterfall
     module Compiled
       include Builtin
 
+      # @param condition [#call] a condition to combine in a group or negation
+      # @return [#call] +condition+, or a plain callable wrapped so what it raises is user code
+      def self.wrap(condition) = condition.is_a?(Builtin) ? condition : UserCode::Callable.new(condition)
+
       # @param condition [#call] a condition inside a group or negation
       # @param item [Object]
       # @param ctx [Object]

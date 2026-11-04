@@ -7,9 +7,9 @@ module PriceWaterfall
   # @example
   #   result.cents    # => 4140
   #   puts result.explain
-  #   # base           4599  base
-  #   # customer_tier  4139  -460 (10%)
-  #   # rounding       4140  half_up to 5
+  #   # base               4599  base
+  #   # customer_tier      4139  -460 (10%)
+  #   # rounding           4140  half_up to 5
   #
   # @!attribute [r] entries
   #   @return [Array<Entry>] frozen, in the order the steps ran
@@ -25,7 +25,7 @@ module PriceWaterfall
         raise ConfigurationError, "version must be a String or nil, got #{version.inspect}"
       end
 
-      super(entries: Result.chain!(entries), version: version.nil? || version.frozen? ? version : version.dup.freeze)
+      super(entries: Result.chain!(entries), version: version && -version)
     end
 
     # Ruby 3.2's +Data#with+ skips +initialize+; build through +new+ so it is validated too.
@@ -33,13 +33,20 @@ module PriceWaterfall
     # @param changes [Hash] new +entries:+ and/or +version:+
     # @return [Result]
     # @raise [InvalidAmount, ConfigurationError] if the result is invalid
-    def with(**changes) = self.class.new(entries:, version:, **changes)
+    # @raise [InvalidAmount] if +changes+ names anything else (+cents+ comes from the entries)
+    def with(**changes)
+      unknown = changes.keys - Result.members
+      raise InvalidAmount, "result can't change #{unknown.join(", ")}; change entries or version" unless unknown.empty?
+
+      self.class.new(entries:, version:, **changes)
+    end
 
     # @return [Integer] the final price in cents: the last entry's +after+, or 0 when there are none
     def cents = entries.empty? ? 0 : entries.last.after
 
     # One line per step: the name, left-aligned to the longest name; the price after the step,
-    # right-aligned; and the note, with line breaks escaped so each step stays on one line.
+    # right-aligned; and the note, with control characters escaped (+\\n+, +\\t+, +\\e+) so each step
+    # stays on one line and a note can't send escape codes to a terminal or log.
     #
     # @return [String] the lines joined with newlines, without a trailing one
     def explain
@@ -58,8 +65,15 @@ module PriceWaterfall
     # @api private
     # @return [String] one line of {#explain}
     def self.line(entry, width)
-      note = entry.note.gsub("\r", "\\r").gsub("\n", "\\n")
-      "#{entry.step.to_s.ljust(width)}  #{entry.after.to_s.rjust(Result::PRICE_WIDTH)}  #{note}"
+      "#{entry.step.to_s.ljust(width)}  #{entry.after.to_s.rjust(Result::PRICE_WIDTH)}  #{escape(entry.note)}"
+    end
+
+    # @api private
+    # @return [String] +note+ with each control character written as its escape (+"\\t"+); a note
+    #   in a broken or ASCII-incompatible encoding is first read as UTF-8, replacing what can't be
+    def self.escape(note)
+      text = note.encoding.ascii_compatible? ? note.scrub : note.encode("UTF-8", invalid: :replace, undef: :replace)
+      text.gsub(/[[:cntrl:]]/) { |char| char.dump[1..-2] }
     end
 
     # @api private

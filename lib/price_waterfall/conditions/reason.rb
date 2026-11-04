@@ -36,10 +36,10 @@ module PriceWaterfall
       def comparison(resolver, found, operator, compared, held:, comparable:)
         operand_resolver, operand = compared
         return missing(resolver) if missing?(resolver, found)
-        return missing(operand_resolver) if missing?(operand_resolver, operand) && !comparable
+        return missing(operand_resolver) if missing?(operand_resolver, operand)
 
         subject = subject(resolver, found)
-        return "#{subject} can't be compared with #{show(operand)}" unless comparable
+        return not_comparable(subject, operator, operand) unless comparable
 
         words = (held ? HELD : FAILED).fetch(operator)
         %i[present blank].include?(operator) ? "#{subject} #{words}" : "#{subject} #{words} #{show(operand)}"
@@ -51,6 +51,13 @@ module PriceWaterfall
 
       # @api private
       def missing(resolver) = "#{label(resolver)} is missing"
+
+      # @api private
+      def not_comparable(subject, operator, operand)
+        return "#{subject} can't be checked" if %i[present blank].include?(operator)
+
+        "#{subject} can't be compared with #{show(operand)}"
+      end
 
       # @param reasons [Array<String>] facts that all hold
       # @return [String] the first few joined with "and", the rest counted
@@ -79,24 +86,39 @@ module PriceWaterfall
       def show(value) = brief(value, nested: false)
 
       # @api private
-      # A list is not cut as a whole: each entry is, so the count of the rest is always shown. A
-      # list inside a list is written as "[...]", so a list that contains itself can't recurse.
-      # Anything that can't be written safely becomes {UNPRINTABLE}, without calling a method on it.
+      # Only simple values are written out. Any other object is written as its class (+#<User>+),
+      # which is cheaper than +inspect+ and keeps a model's attributes, such as an email, out of the
+      # note, as a Hash's size does. A list is cut entry by entry, so the count of the rest always
+      # shows; a list inside a list is written as "[...]", so a list that contains itself can't
+      # recurse. Anything that can't be written safely becomes {UNPRINTABLE}, without calling a
+      # method on it (the +when+ tests call the classes, not the value).
       def brief(value, nested:)
-        return nested ? "[...]" : list(value) if value.is_a?(Array) || value.is_a?(Set)
-        return "{#{value.size} key#{"s" unless value.size == 1}}" if value.is_a?(Hash)
-
-        inspected(value)
+        case value
+        when Array, Set, Hash then collection(value, nested)
+        when String then string(value)
+        when Symbol, Numeric, Time, true, false, nil then cut(value.inspect)
+        else "#<#{Kernel.instance_method(:class).bind_call(value).name || "anonymous"}>"
+        end
       rescue StandardError
         UNPRINTABLE
       end
 
       # @api private
-      # A long String is cut before +inspect+, so a huge one isn't written out in full first.
-      def inspected(value)
-        text = value.is_a?(String) ? value[0, MAX_LENGTH].inspect : value.inspect
-        text.length > MAX_LENGTH ? "#{text[0, MAX_LENGTH - 3]}..." : text
+      def collection(value, nested)
+        return "{#{value.size} key#{"s" unless value.size == 1}}" if value.is_a?(Hash)
+
+        nested ? "[...]" : list(value)
       end
+
+      # @api private
+      # A long String is cut before +inspect+, so a huge one isn't written out first, and keeps
+      # its closing quote.
+      def string(value)
+        value.length > MAX_LENGTH - 2 ? cut("#{value[0, MAX_LENGTH - 5]}...".inspect) : cut(value.inspect)
+      end
+
+      # @api private
+      def cut(text) = text.length > MAX_LENGTH ? "#{text[0, MAX_LENGTH - 3]}..." : text
 
       # @api private
       def list(value)
@@ -104,7 +126,7 @@ module PriceWaterfall
         shown << "... #{value.size - MAX_ENTRIES} more" if value.size > MAX_ENTRIES
         "[#{shown.join(", ")}]"
       end
-      private_class_method :missing?, :missing, :brief, :inspected, :list
+      private_class_method :missing?, :missing, :not_comparable, :brief, :collection, :string, :cut, :list
     end
   end
 end
