@@ -17,13 +17,36 @@ module PriceWaterfall
     # @param before [Integer] price going in, in cents
     # @param after [Integer] price coming out, in cents
     # @param note [String] the step's trace note
-    # @raise [InvalidAmount] if a price is not a non-negative Integer, or +step+ / +note+ is invalid
-    def initialize(step:, before:, after:, note:)
+    # @param delta [Integer, nil] optional, as {#to_h} writes it; checked to be +after - before+, so
+    #   a stored entry can be read back and a changed one is caught
+    # @raise [InvalidAmount] if a price is not a non-negative Integer, +step+ / +note+ is invalid,
+    #   or +delta+ doesn't match
+    def initialize(step:, before:, after:, note:, delta: nil)
       raise InvalidAmount, "entry note must be a String, got #{note.inspect}" unless note.is_a?(String)
 
       step = StepName.check!(step, InvalidAmount, "entry step")
       super(step:, before: Steps::Cents.check!(before, "entry before"),
             after: Steps::Cents.check!(after, "entry after"), note: -note)
+      return if delta.nil? || delta == after - before
+
+      raise InvalidAmount, "entry #{step.inspect} delta #{delta.inspect} doesn't match after - before " \
+                           "(#{after - before})"
+    end
+
+    # Reads an entry back from {#to_h}, with Symbol or String keys (as JSON gives them).
+    #
+    # @param data [Hash] +step+, +before+, +after+, +note+ and optionally +delta+
+    # @param at [String] where the entry is, for error messages
+    # @return [Entry]
+    # @raise [InvalidAmount] if +data+ is not such a Hash, or its values are invalid
+    # @example
+    #   Entry.from_h({ "step" => "base", "before" => 0, "after" => 4599, "delta" => 4599, "note" => "base" })
+    def self.from_h(data, at: "entry")
+      fields = Result.fields(data, %i[step before after delta note], at)
+      missing = %i[step before after note] - fields.keys
+      raise InvalidAmount, "#{at}: missing #{missing.join(", ")}" unless missing.empty?
+
+      new(**fields)
     end
 
     # Ruby 3.2's +Data#with+ skips +initialize+; build through +new+ so it is validated too.

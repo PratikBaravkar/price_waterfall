@@ -39,10 +39,22 @@ module PriceWaterfall
         return missing(operand_resolver) if missing?(operand_resolver, operand)
 
         subject = subject(resolver, found)
-        return not_comparable(subject, operator, operand) unless comparable
+        return missing_entry(operand_resolver, operand) || not_comparable(subject, operator, operand) unless comparable
 
         words = (held ? HELD : FAILED).fetch(operator)
         %i[present blank].include?(operator) ? "#{subject} #{words}" : "#{subject} #{words} #{show(operand)}"
+      end
+
+      # @param resolver [#call] what was read
+      # @param found [Object] the value read
+      # @param name [Symbol] the registered operator
+      # @param arg [Object] its argument, if any
+      # @param held [Boolean] whether the operator returned a truthy value
+      # @return [String] e.g. +ctx.spend 150 is over 100+, +ctx.customer is missing+
+      def operator(resolver, found, name, arg, held:)
+        return missing(resolver) if missing?(resolver, found)
+
+        "#{subject(resolver, found)} #{held ? "is" : "is not"} #{name}#{" #{show(arg)}" unless arg.nil?}"
       end
 
       # @api private
@@ -51,6 +63,16 @@ module PriceWaterfall
 
       # @api private
       def missing(resolver) = "#{label(resolver)} is missing"
+
+      # @api private
+      # @return [String, nil] "... is missing" for the first missing entry of a list operand
+      #   (+between: [{ ctx: "lo" }, 10]+), so the item isn't blamed for it
+      def missing_entry(resolver, operand)
+        return unless resolver.is_a?(Values::List) && operand.is_a?(Array)
+
+        entry, = resolver.entries.zip(operand).find { |part, value| missing?(part, value) }
+        entry && missing(entry)
+      end
 
       # @api private
       def not_comparable(subject, operator, operand)
@@ -112,9 +134,14 @@ module PriceWaterfall
 
       # @api private
       # A long String is cut before +inspect+, so a huge one isn't written out first, and keeps
-      # its closing quote.
+      # its closing quote even when +inspect+ adds escapes for quotes or backslashes.
       def string(value)
-        value.length > MAX_LENGTH - 2 ? cut("#{value[0, MAX_LENGTH - 5]}...".inspect) : cut(value.inspect)
+        text = value.inspect if value.length <= MAX_LENGTH
+        return text if text && text.length <= MAX_LENGTH
+
+        length = [value.length, MAX_LENGTH - 5].min
+        length -= 1 while length.positive? && "#{value[0, length]}...".inspect.length > MAX_LENGTH
+        "#{value[0, length]}...".inspect
       end
 
       # @api private
@@ -126,7 +153,8 @@ module PriceWaterfall
         shown << "... #{value.size - MAX_ENTRIES} more" if value.size > MAX_ENTRIES
         "[#{shown.join(", ")}]"
       end
-      private_class_method :missing?, :missing, :not_comparable, :brief, :collection, :string, :cut, :list
+      private_class_method :missing?, :missing, :missing_entry, :not_comparable, :brief, :collection, :string, :cut,
+                           :list
     end
   end
 end

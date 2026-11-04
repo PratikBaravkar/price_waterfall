@@ -7,12 +7,13 @@ module PriceWaterfall
     class Group
       include Compiled
 
-      # @return [Array<#call>]
+      # @return [Array<#call>] the conditions as given
       attr_reader :conditions
 
       # @param conditions [Array<#call>] at least one condition; a plain callable runs as user code
       def initialize(conditions)
-        @conditions = conditions.map { |condition| Compiled.wrap(condition) }.freeze
+        @conditions = conditions.dup.freeze
+        @wrapped = conditions.map { |condition| Compiled.wrap(condition) }.freeze
         freeze
       end
 
@@ -24,7 +25,7 @@ module PriceWaterfall
       # @return [Array(Boolean, String)] the group's result, and why
       def check(item, ctx)
         settles_on = self.class::SETTLES_ON
-        reasons = conditions.map do |condition|
+        reasons = @wrapped.map do |condition|
           held, why = Compiled.check(condition, item, ctx)
           return [held, why] if held == settles_on
 

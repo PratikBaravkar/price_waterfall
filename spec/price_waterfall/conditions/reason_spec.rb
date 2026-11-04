@@ -57,6 +57,15 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       expect(why({ item: "tier", eq: { ctx: "tier" } }, item: { tier: "gold" })).to eq("ctx.tier is missing")
     end
 
+    it "names a missing bound of between: instead of blaming the value" do
+      expect(why({ item: "q", between: [{ ctx: "lo" }, 10] }, item: { q: 4 })).to eq("ctx.lo is missing")
+    end
+
+    it "still says a list with every bound present can't be compared" do
+      expect(why({ item: "q", between: [{ ctx: "lo" }, 10] }, item: { q: "4" }, ctx: { lo: 1 }))
+        .to eq('item.q "4" can\'t be compared with [1, 10]')
+    end
+
     it "names a missing list of not_in:" do
       expect(why({ item: "c", not_in: { ctx: "blocked" } }, item: { c: "a" })).to eq("ctx.blocked is missing")
     end
@@ -89,6 +98,11 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
     it "explains an operator that failed" do
       expect(why({ ctx: "customer", op: "vip" }, ctx: { customer: { vip: false } }, operators:))
         .to eq("ctx.customer {1 key} is not vip")
+    end
+
+    it "says the value of an operator is missing, as comparisons do" do
+      expect(why({ ctx: "customer", op: "vip" }, operators: { vip: ->(customer, _arg) { customer } }))
+        .to eq("ctx.customer is missing")
     end
 
     it "explains an operator that held, with its argument" do
@@ -133,6 +147,15 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
 
     it "joins reasons with and, counting the rest" do
       expect(described_class.join(%w[a b c d e])).to eq("a and b and c and 2 more")
+    end
+
+    it "keeps the closing quote of a cut String full of quotes" do
+      shown = described_class.show('"' * 100)
+      expect([shown.length <= described_class::MAX_LENGTH, shown.end_with?('..."')]).to eq([true, true])
+    end
+
+    it "keeps the closing quote of a short String that inspect makes long" do
+      expect(described_class.show("\\" * 30)).to end_with('..."')
     end
 
     it "never calls inspect on another object" do

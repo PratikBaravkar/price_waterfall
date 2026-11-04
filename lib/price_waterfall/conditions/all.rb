@@ -10,7 +10,7 @@ module PriceWaterfall
       # @param item [Object]
       # @param ctx [Object]
       # @return [Boolean]
-      def call(item, ctx) = conditions.all? { |condition| condition.call(item, ctx) }
+      def call(item, ctx) = @wrapped.all? { |condition| condition.call(item, ctx) }
     end
   end
 end

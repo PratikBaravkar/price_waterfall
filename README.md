@@ -290,6 +290,10 @@ result.cents                   # => 4140
 result.entries[1].delta        # => -460
 result.explain.lines.first     # => "base               4599  base\n"
 result.to_h[:entries].first    # => { step: :base, before: 0, after: 4599, delta: 4599, note: "base" }
+
+require "json"
+stored = JSON.generate(result.to_h)
+PriceWaterfall::Result.from_h(JSON.parse(stored)) == result # => true
 ```
 
 `puts result.explain` prints one line per step, names aligned and prices right-aligned:
@@ -304,9 +308,11 @@ rounding           4140  half_up to 5
 - **`version`** is any String your app chooses (a date, a git sha, a database row id), so a stored
   price can be traced back to the rules that made it.
 - **`to_h`** gives `cents`, `version` and every entry as plain values, ready to store as JSON for an
-  audit trail.
-- **`explain` escapes control characters** in notes (`\n`, `\t`, `\e`), so each step stays on one
-  line and a note can't send escape codes to a terminal or log. Step names can't contain them.
+  audit trail. **`Result.from_h`** reads it back (Symbol or String keys) and checks it: `cents` must
+  match the entries and each `delta` must equal `after - before`, so a changed row is caught.
+- **`explain` is safe to print.** Notes and names are written as UTF-8 whatever their encoding, and
+  control, format and separator characters are escaped (`\n`, `\t`, `\e`, `\u202E`), as are
+  backslashes, so each step stays on one line and a note can't colour or reorder a terminal or log.
 - **Entries must follow on**: each starts at the price the previous one ended at, so a trace can't
   be stitched together wrongly. Results and entries are frozen and compare by value.
 

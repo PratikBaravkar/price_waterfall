@@ -51,6 +51,26 @@ RSpec.describe PriceWaterfall::Result do
       expect(coloured.explain).to eq('base         1  a\tb\e[31m')
     end
 
+    it "writes notes and names in mixed encodings as UTF-8 without raising" do
+      latin = entry(:base, 0, 1, "é".encode("ISO-8859-1"))
+      binary = entry("rabais_été", 1, 1, "\xFF".b)
+      expect(described_class.new(entries: [latin, binary]).explain.lines.map(&:strip))
+        .to eq(["base               1  é", "rabais_été         1  \uFFFD"])
+    end
+
+    it "escapes format and separator characters, which could reorder or break a line" do
+      expect(described_class.new(entries: [entry(:base, 0, 1, "a\u202Eb\u2028c\u2029")]).explain)
+        .to end_with('a\u202Eb\u2028c\u2029')
+    end
+
+    it "doubles backslashes, so a literal \\n can't pass for an escaped line break" do
+      expect(described_class.new(entries: [entry(:base, 0, 1, 'a\nb')]).explain).to end_with("a\\\\nb")
+    end
+
+    it "escapes format characters in a step name" do
+      expect(described_class.new(entries: [entry("a\u202Eb", 0, 1, "x")]).explain).to start_with('a\u202Eb')
+    end
+
     it "keeps non-ASCII text in a note" do
       expect(described_class.new(entries: [entry(:base, 0, 1, "réduction")]).explain).to end_with("réduction")
     end
@@ -129,6 +149,54 @@ RSpec.describe PriceWaterfall::Result do
 
     it "validates with too" do
       expect { result.with(version: :v2) }.to raise_error(PriceWaterfall::ConfigurationError)
+    end
+  end
+
+  describe ".from_h" do
+    it "reads back what to_h wrote" do
+      expect(described_class.from_h(result.to_h)).to eq(result)
+    end
+
+    it "reads back a result stored as JSON, with String keys" do
+      require "json"
+      expect(described_class.from_h(JSON.parse(JSON.generate(result.to_h)))).to eq(result)
+    end
+
+    it "accepts a result without cents or version" do
+      expect(described_class.from_h({ entries: [entries.first.to_h] }).cents).to eq(4599)
+    end
+
+    it "catches cents that don't match the entries" do
+      expect { described_class.from_h(result.to_h.merge(cents: 1)) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "result cents 1 doesn't match its entries (4140)")
+    end
+
+    it "catches a changed entry, by its delta" do
+      changed = result.to_h
+      changed[:entries][2] = changed[:entries][2].merge(delta: -10)
+      expect { described_class.from_h(changed) }
+        .to raise_error(PriceWaterfall::InvalidAmount,
+                        "entry :customer_tier delta -10 doesn't match after - before (-460)")
+    end
+
+    it "names an entry with a missing key" do
+      expect { described_class.from_h({ entries: [{ step: "base", before: 0, after: 1 }] }) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "result.entries[0]: missing note")
+    end
+
+    it "rejects an unknown key" do
+      expect { described_class.from_h({ entries: [], total: 1 }) }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aresult: unknown key "total"/)
+    end
+
+    it "rejects entries that are not an Array" do
+      expect { described_class.from_h({ entries: {} }) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "result: entries must be an Array, got {}")
+    end
+
+    it "rejects something that is not a Hash" do
+      expect { described_class.from_h([]) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "result must be a Hash, got []")
     end
   end
 

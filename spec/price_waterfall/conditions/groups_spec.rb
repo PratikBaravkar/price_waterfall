@@ -77,6 +77,24 @@ RSpec.describe "PriceWaterfall::Conditions groups" do # rubocop:disable RSpec/De
       expect(PriceWaterfall::Conditions::Negation.new(never).check({}, ctx)).to eq([true, "callable did not hold"])
     end
 
+    it "keeps the conditions as given in its reader" do
+      expect(PriceWaterfall::Conditions::All.new([never]).conditions.first).to equal(never)
+    end
+
+    it "keeps the condition as given in Negation's reader" do
+      expect(PriceWaterfall::Conditions::Negation.new(never).condition).to equal(never)
+    end
+
+    it "labels a literal child by its value" do
+      expect(PriceWaterfall::Conditions::All.new([PriceWaterfall::Values::Literal.new(false)]).check({}, ctx))
+        .to eq([false, "false did not hold"])
+    end
+
+    it "labels a path child by its path" do
+      flag = PriceWaterfall::Resolver.build({ ctx: "flag" })
+      expect(PriceWaterfall::Conditions::Any.new([flag]).check({}, { flag: true })).to eq([true, "ctx.flag held"])
+    end
+
     it "runs a callable child as user code, so a step blames it" do
       step = Class.new(PriceWaterfall::Steps::Percent).new(
         :p, 10, condition: PriceWaterfall::Conditions::All.new([->(_i, _c) { raise "boom" }])

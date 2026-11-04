@@ -41,8 +41,7 @@ module PriceWaterfall
         found = value.call(item, ctx)
         given = arg.call(item, ctx)
         held = holds?(found, given)
-        [held, "#{Reason.subject(value, found)} #{held ? "is" : "is not"} #{name}" \
-               "#{" #{Reason.show(given)}" unless given.nil?}"]
+        [held, Reason.operator(value, found, name, given, held:)]
       end
 
       private

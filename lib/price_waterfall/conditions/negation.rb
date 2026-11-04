@@ -6,19 +6,20 @@ module PriceWaterfall
     class Negation
       include Compiled
 
-      # @return [#call]
+      # @return [#call] the condition as given
       attr_reader :condition
 
       # @param condition [#call] a plain callable runs as user code
       def initialize(condition)
-        @condition = Compiled.wrap(condition)
+        @condition = condition
+        @wrapped = Compiled.wrap(condition)
         freeze
       end
 
       # @param item [Object]
       # @param ctx [Object]
       # @return [Boolean]
-      def call(item, ctx) = condition.call(item, ctx) ? false : true
+      def call(item, ctx) = @wrapped.call(item, ctx) ? false : true
 
       # The inner reason is already a fact (+item.qty 4 < 10+), true whichever way the negation
       # went, so it is passed through unchanged.
@@ -27,7 +28,7 @@ module PriceWaterfall
       # @param ctx [Object]
       # @return [Array(Boolean, String)] whether the condition does not hold, and why
       def check(item, ctx)
-        held, why = Compiled.check(condition, item, ctx)
+        held, why = Compiled.check(@wrapped, item, ctx)
         [!held, why]
       end
     end

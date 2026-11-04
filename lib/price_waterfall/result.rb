@@ -50,8 +50,9 @@ module PriceWaterfall
     #
     # @return [String] the lines joined with newlines, without a trailing one
     def explain
-      width = entries.map { |entry| entry.step.length }.max
-      entries.map { |entry| Result.line(entry, width) }.join("\n")
+      names = entries.map { |entry| Result.escape(entry.step.name) }
+      width = names.map(&:length).max
+      entries.zip(names).map { |entry, name| Result.line(entry, name.ljust(width)) }.join("\n")
     end
 
     alias_method :to_s, :explain
@@ -62,18 +63,66 @@ module PriceWaterfall
     #   to store as JSON for an audit trail; mapped by the block like +Hash#to_h+ when one is given
     def to_h(&) = { cents:, version:, entries: entries.map(&:to_h) }.to_h(&)
 
-    # @api private
-    # @return [String] one line of {#explain}
-    def self.line(entry, width)
-      "#{entry.step.to_s.ljust(width)}  #{entry.after.to_s.rjust(Result::PRICE_WIDTH)}  #{escape(entry.note)}"
+    # Reads a result back from {#to_h}, with Symbol or String keys (as JSON gives them), so a stored
+    # price can be explained again. +cents+, when given, must match the entries, so a changed row
+    # is caught.
+    #
+    # @param data [Hash] +entries+ (each as {Entry#to_h}), and optionally +cents+ and +version+
+    # @return [Result]
+    # @raise [InvalidAmount] if +data+ is not such a Hash, or its values are invalid or don't match
+    # @raise [ConfigurationError] if +version+ is neither a String nor +nil+
+    # @example
+    #   Result.from_h(JSON.parse(stored)).explain
+    def self.from_h(data)
+      fields = Result.fields(data, %i[cents version entries], "result")
+      result = new(entries: Result.stored_entries(fields[:entries]), version: fields[:version])
+      return result if !fields.key?(:cents) || fields[:cents] == result.cents
+
+      raise InvalidAmount, "result cents #{fields[:cents].inspect} doesn't match its entries (#{result.cents})"
     end
 
     # @api private
-    # @return [String] +note+ with each control character written as its escape (+"\\t"+); a note
-    #   in a broken or ASCII-incompatible encoding is first read as UTF-8, replacing what can't be
-    def self.escape(note)
-      text = note.encoding.ascii_compatible? ? note.scrub : note.encode("UTF-8", invalid: :replace, undef: :replace)
-      text.gsub(/[[:cntrl:]]/) { |char| char.dump[1..-2] }
+    # @return [Array<Entry>] the stored entries, each read with {Entry.from_h}
+    def self.stored_entries(entries)
+      raise InvalidAmount, "result: entries must be an Array, got #{entries.inspect}" unless entries.is_a?(Array)
+
+      entries.each_with_index.map { |entry, index| Entry.from_h(entry, at: "result.entries[#{index}]") }
+    end
+
+    # @api private
+    # @return [String] one line of {#explain}, for an already escaped and padded name
+    def self.line(entry, name) = "#{name}  #{entry.after.to_s.rjust(Result::PRICE_WIDTH)}  #{escape(entry.note)}"
+
+    # @api private
+    # @return [Hash{Symbol => Object}] +data+'s entries with Symbol keys
+    # @raise [InvalidAmount] unless +data+ is a Hash with only the +allowed+ keys
+    def self.fields(data, allowed, at)
+      raise InvalidAmount, "#{at} must be a Hash, got #{data.inspect}" unless data.is_a?(Hash)
+
+      Keys.read(data, allowed, at)
+    rescue ConfigurationError => e
+      raise InvalidAmount, e.message
+    end
+
+    # @api private
+    # @return [String] +text+ as UTF-8 (whatever it was in, replacing what can't be converted, so
+    #   +explain+ can't raise on mixed encodings), with backslashes doubled and control, format
+    #   and separator characters written as escapes (+\\t+, +\\u202E+), so each step stays on one
+    #   line and a note can't reorder or colour a terminal
+    def self.escape(text)
+      utf8 = if text.encoding == Encoding::UTF_8 then text.scrub
+             else text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+             end
+      utf8.gsub(/[\\[:cntrl:]\p{Cf}\p{Zl}\p{Zp}]/) { |char| Result.escaped(char) }
+    end
+
+    # @api private
+    # @return [String] +char+ written as an escape: +\\\\+ for a backslash, its +dump+ form for ASCII
+    #   (+\\t+, +\\e+), +\\uXXXX+ otherwise
+    def self.escaped(char)
+      return "\\\\" if char == "\\"
+
+      char.ascii_only? ? char.dump[1..-2] : format("\\u%04X", char.ord)
     end
 
     # @api private

@@ -19,13 +19,13 @@ module PriceWaterfall
       # @param condition [#call] a condition inside a group or negation
       # @param item [Object]
       # @param ctx [Object]
-      # @return [Array(Boolean, String)] the condition's {#check}, or for a callable, which can't
-      #   say why, its result and a fact about it
+      # @return [Array(Boolean, String)] the condition's {#check}, or for one without a reason (a
+      #   callable, a literal), its result and a fact about it: +callable did not hold+
       def self.check(condition, item, ctx)
         return condition.check(item, ctx) if condition.respond_to?(:check)
 
         held = condition.call(item, ctx) ? true : false
-        [held, "callable #{held ? "held" : "did not hold"}"]
+        [held, "#{Reason.label(condition)} #{held ? "held" : "did not hold"}"]
       end
     end
   end

@@ -40,6 +40,19 @@ RSpec.describe PriceWaterfall::Entry do
     expect(note).not_to be_frozen
   end
 
+  it "can be built again from to_h" do
+    expect(described_class.new(**entry.to_h)).to eq(entry)
+  end
+
+  it "rejects a delta that doesn't match" do
+    expect { described_class.new(**entry.to_h, delta: 0) }
+      .to raise_error(PriceWaterfall::InvalidAmount, "entry :customer_tier delta 0 doesn't match after - before (-460)")
+  end
+
+  it "is read back from to_h with String keys" do
+    expect(described_class.from_h(entry.to_h.transform_keys(&:to_s))).to eq(entry)
+  end
+
   it "compares by value" do
     expect(entry).to eq(entry.with(note: "-460 (10%)"))
   end
