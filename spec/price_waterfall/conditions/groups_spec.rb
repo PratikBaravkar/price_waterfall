@@ -79,7 +79,7 @@ RSpec.describe "PriceWaterfall::Conditions groups" do # rubocop:disable RSpec/De
 
     it "rejects an empty group, which would hold without a reason" do
       expect { PriceWaterfall::Conditions::Any.new([]) }
-        .to raise_error(PriceWaterfall::ConfigurationError, "any needs at least one condition, got []")
+        .to raise_error(PriceWaterfall::ConfigurationError, "any needs at least one condition")
     end
 
     it "names an empty group by its kind, even for an anonymous subclass" do
@@ -87,9 +87,9 @@ RSpec.describe "PriceWaterfall::Conditions groups" do # rubocop:disable RSpec/De
         .to raise_error(PriceWaterfall::ConfigurationError, /\Aall needs at least one condition/)
     end
 
-    it "rejects conditions that are not an Array" do
-      expect { PriceWaterfall::Conditions::All.new(nil) }
-        .to raise_error(PriceWaterfall::ConfigurationError, "all needs at least one condition, got nil")
+    it "rejects conditions that are not an Array, such as a Set" do
+      expect { PriceWaterfall::Conditions::All.new(Set[never]) }
+        .to raise_error(PriceWaterfall::ConfigurationError, "all conditions must be an Array, got [#<Proc>]")
     end
 
     it "keeps the conditions as given in its reader" do

@@ -3,8 +3,8 @@
 module PriceWaterfall
   # One line of a price's trace: which step ran, the price before and after it, and the step's note
   # (+"-460 (10%)"+, +"skipped (qty 4 below 10)"+). Frozen, so a {Result} can be shared and stored.
-  # The step name and note are kept in UTF-8 (converted if needed), so {Result#to_h} can always
-  # be written as JSON.
+  # The step name (see {StepName}) and note are kept in UTF-8, so {Result#to_h} can always be
+  # written as JSON.
   #
   # @!attribute [r] step
   #   @return [Symbol] the step's name
@@ -26,7 +26,6 @@ module PriceWaterfall
     def initialize(step:, before:, after:, note:, delta: nil)
       raise InvalidAmount, "entry note must be a String, got #{Conditions::Reason.show(note)}" unless note.is_a?(String)
 
-      step = Result.utf8(step.to_s) if step.is_a?(Symbol) || step.is_a?(String)
       step = StepName.check!(step, InvalidAmount, "entry step")
       super(step:, before: Steps::Cents.check!(before, "entry before"),
             after: Steps::Cents.check!(after, "entry after"), note: -Result.utf8(note))

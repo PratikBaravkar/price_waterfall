@@ -18,12 +18,22 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
     it "rejects a name with an invalid encoding" do
       expect { step_class.new("bad\xFF") }
-        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name must have a valid, ASCII-compatible encoding/)
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name must be text that converts to UTF-8/)
     end
 
-    it "rejects a name in an encoding that isn't ASCII-compatible" do
-      expect { step_class.new("ab".encode("UTF-16LE")) }
-        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name must have a valid, ASCII-compatible encoding/)
+    it "rejects a name that can't be converted to UTF-8" do
+      expect { step_class.new((+"a").force_encoding("UTF-7")) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name must be text that converts to UTF-8/)
+    end
+
+    it "keeps its name in UTF-8, so the entries it makes have the same name" do
+      step = step_class.new("rabais_\xC3\xA9t\xC3\xA9".b)
+      expect([step.name, PriceWaterfall::Entry.new(step: step.name, before: 0, after: 0, note: "").step])
+        .to eq(%i[rabais_été rabais_été])
+    end
+
+    it "converts a name in an encoding that isn't ASCII-compatible" do
+      expect(step_class.new("ab".encode("UTF-16LE")).name).to eq(:ab)
     end
 
     it "reports an unexpected error while building as ConfigurationError naming the step" do

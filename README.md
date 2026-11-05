@@ -312,9 +312,9 @@ rounding           4140  half_up to 5
 - **`to_h`** gives `cents`, `version` and every entry as plain values, ready to store as JSON for an
   audit trail. **`Result.from_h`** reads it back (Symbol or String keys) and checks it: `cents` must
   match the entries and each `delta` must equal `after - before`, so a changed row is caught.
-  Step names and notes are kept in UTF-8 (converted if needed), so `to_h` can always be written as
-  JSON. Any
-  problem with a stored row raises `InvalidAmount`.
+  Step names, notes and `version` are kept in UTF-8 (converted if needed), so `to_h` can always
+  be written as JSON, and a step and its entries always share a name. Any problem with a stored
+  row raises `InvalidAmount`, naming the entry (`result.entries[3]: ...`).
 - **`explain` is safe to print.** Notes and names are written as UTF-8 whatever their encoding, and
   control characters, line separators and invisible format characters (text-direction controls,
   zero-width spaces, hidden tag characters) are escaped (`\n`, `\t`, `\e`, `\u202E`, `\u200B`,

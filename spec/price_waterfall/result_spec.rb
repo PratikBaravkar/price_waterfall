@@ -245,6 +245,11 @@ RSpec.describe PriceWaterfall::Result do
         .to raise_error(PriceWaterfall::InvalidAmount, /\Aresult\.entries\[3\]: entry after must be/)
     end
 
+    it "names an entry that is not a Hash once" do
+      expect { described_class.from_h({ entries: [1] }) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "result.entries[0]: must be a Hash, got 1")
+    end
+
     it "names missing entries" do
       expect { described_class.from_h({ cents: 0 }) }
         .to raise_error(PriceWaterfall::InvalidAmount, "result: missing entries")
@@ -262,7 +267,7 @@ RSpec.describe PriceWaterfall::Result do
 
     it "rejects something that is not a Hash" do
       expect { described_class.from_h([]) }
-        .to raise_error(PriceWaterfall::InvalidAmount, "result must be a Hash, got []")
+        .to raise_error(PriceWaterfall::InvalidAmount, "result: must be a Hash, got []")
     end
   end
 

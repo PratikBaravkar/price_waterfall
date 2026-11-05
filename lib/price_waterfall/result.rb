@@ -130,7 +130,7 @@ module PriceWaterfall
     # @return [Hash{Symbol => Object}] +data+'s entries with Symbol keys
     # @raise [InvalidAmount] unless +data+ is a Hash with only the +allowed+ keys
     def self.fields(data, allowed, at)
-      raise InvalidAmount, "#{at} must be a Hash, got #{Conditions::Reason.show(data)}" unless data.is_a?(Hash)
+      raise InvalidAmount, "#{at}: must be a Hash, got #{Conditions::Reason.show(data)}" unless data.is_a?(Hash)
 
       Keys.read(data, allowed, at)
     rescue ConfigurationError => e

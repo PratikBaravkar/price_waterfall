@@ -40,6 +40,25 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       expect(why({ item: "qty", gte: { ctx: "min_qty" } }, item: { qty: 4 })).to eq("ctx.min_qty is missing")
     end
 
+    describe "a huge number" do
+      let(:huge) do
+        require "bigdecimal"
+        [BigDecimal("1e1000000"), 10**100_000, Rational(1, 10**100_000), Rational(3 * (10**100), 7)]
+      end
+
+      it "is written approximately" do
+        expect(huge.map { |value| described_class.show(value) })
+          .to eq(["0.1e1000001", "~1e100000", "~1e-100000", "~4.2857142857142854e+99"])
+      end
+
+      it "is written quickly, so request data can't make a note slow" do
+        values = huge
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        values.each { |value| described_class.show(value) }
+        expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 0.1
+      end
+    end
+
     it "writes numbers parsed from Strings and Floats as decimals" do
       expect([why({ item: "qty", gte: "10" }, item: { qty: 4 }), why({ item: "qty", gte: 12.5 }, item: { qty: 4 }),
               why({ item: "qty", between: ["1.5", 3] }, item: { qty: 4 })])

@@ -119,8 +119,14 @@ RSpec.describe PriceWaterfall::Entry do
         .to raise_error(PriceWaterfall::InvalidAmount, "entry can't change delta; change step, before, after or note")
     end
 
-    it "keeps a step name with an invalid encoding as UTF-8, as it does notes" do
-      expect(described_class.new(step: "a\xFF", before: 0, after: 0, note: "").step.name).to eq("a\uFFFD")
+    it "rejects a step name with an invalid encoding, as steps do" do
+      expect { described_class.new(step: "a\xFF", before: 0, after: 0, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentry step must be text that converts to UTF-8/)
+    end
+
+    it "writes the class of a Set price, which reads like a list" do
+      expect { described_class.new(step: :a, before: Set[1, 2], after: 0, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /got Set \[1, 2\]\z/)
     end
 
     it "converts a step name in an encoding that isn't ASCII-compatible" do

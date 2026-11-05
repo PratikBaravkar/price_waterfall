@@ -9,6 +9,9 @@ module PriceWaterfall
 
     # Most decimal places {format} writes exactly.
     MAX_DECIMALS = 20
+    # Largest numerator or denominator, in bits (about 77 digits), that {format} writes out; a
+    # bigger number is written approximately, so a huge value in request data can't make a note slow.
+    MAX_BITS = 256
 
     module_function
 
@@ -34,13 +37,17 @@ module PriceWaterfall
     end
 
     # Writes a parsed, non-negative number for trace notes: exact decimals as decimals ("12",
-    # "9.5", "0.0000001"), anything else as its nearest Float ("0.3333333333333333").
+    # "9.5", "0.0000001"), anything else as its nearest Float ("0.3333333333333333"). A number too
+    # big or too precise to write quickly (see {MAX_BITS}) is written approximately: "~1.0e+100",
+    # or "~1e1000000" beyond what a Float can hold.
     #
     # @param number [Integer, Rational] 0 or more
     # @return [String]
     # @example
     #   Number.format(Rational(19, 2))  # => "9.5"
     def format(number)
+      return approximate(number) if huge?(number)
+
       scale = decimal_places(number, MAX_DECIMALS)
       return number.to_f.to_s if scale.nil?
       return number.to_i.to_s if scale.zero?
@@ -56,6 +63,18 @@ module PriceWaterfall
     # @example
     #   Number.decimal_places(Rational(1, 8), 6)  # => 3
     def decimal_places(number, max) = (0..max).find { |n| (number * (10**n)).denominator == 1 }
+
+    # @api private
+    def huge?(number) = [number.numerator.bit_length, number.denominator.bit_length].max > MAX_BITS
+
+    # @api private
+    # Works from the sizes alone, so it is quick however big +number+ is.
+    def approximate(number)
+      float = number.to_f
+      return "~#{float}" if float.finite? && !float.zero?
+
+      "~1e#{((number.numerator.bit_length - number.denominator.bit_length) * Math.log10(2)).round}"
+    end
 
     # @api private
     def from_number(value, label)
@@ -75,6 +94,6 @@ module PriceWaterfall
     def invalid(value, label)
       raise InvalidAmount, "#{label} must be a number, got #{value.class} #{value.inspect}"
     end
-    private_class_method :from_number, :from_string, :invalid
+    private_class_method :huge?, :approximate, :from_number, :from_string, :invalid
   end
 end

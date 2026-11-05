@@ -19,8 +19,8 @@ module PriceWaterfall
         return value if value.is_a?(Integer) && !value.negative?
 
         shown = Conditions::Reason.show(value)
-        # Collections and other objects are already written with their class or size.
-        shown = "#{value.class} #{shown}" unless shown.start_with?("#<", "{", "[")
+        # Arrays, Hashes and other objects already show what they are; a Set is written like a list.
+        shown = "#{value.class} #{shown}" unless value.is_a?(Array) || shown.start_with?("#<", "{")
         raise InvalidAmount, "#{label} must be a non-negative Integer of cents, got #{shown}#{hint(value)}"
       end
 

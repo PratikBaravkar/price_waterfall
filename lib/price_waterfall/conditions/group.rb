@@ -14,9 +14,10 @@ module PriceWaterfall
       # @raise [ConfigurationError] unless +conditions+ is a non-empty Array, so a group can't hold
       #   with nothing to say why
       def initialize(conditions)
-        unless conditions.is_a?(Array) && !conditions.empty?
-          raise ConfigurationError, "#{self.class::KEY} needs at least one condition, got #{Reason.show(conditions)}"
+        unless conditions.is_a?(Array)
+          raise ConfigurationError, "#{self.class::KEY} conditions must be an Array, got #{Reason.show(conditions)}"
         end
+        raise ConfigurationError, "#{self.class::KEY} needs at least one condition" if conditions.empty?
 
         @conditions = conditions.dup.freeze
         @wrapped = conditions.map { |condition| Compiled.wrap(condition) }.freeze

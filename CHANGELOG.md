@@ -102,7 +102,9 @@
   control characters, line separators and every invisible format character (bidirectional
   controls, zero-width spaces, tag characters such as `\u{E0041}`) except the zero-width joiner,
   non-joiner and soft hyphen, and doubles backslashes, in notes and names. It converts both to
-  UTF-8 first, so mixed encodings, or one Ruby can't convert, can't make it raise.
+  UTF-8 first, so mixed encodings, or one Ruby can't convert, can't make it raise. Numbers too
+  big or too precise to write quickly (`BigDecimal("1e1000000")` in item data) are written
+  approximately (`~1e100000`), in condition reasons and `Tiered` notes alike.
 - `Entry.new` accepts the `delta` that `to_h` writes and checks it; `Entry.from_h` and
   `Result.from_h` read stored results back (Symbol or String keys), keeping step names, notes and `version` in UTF-8 so `to_h` can
   always be written as JSON, and checking `cents` and each `delta` (Integers)
@@ -111,7 +113,8 @@
   step names, prices and data keys shorten the values they show, as notes do. A missing value or
   argument of a registered operator, or a missing bound of `between`, is named
   (`ctx.lo is missing`). `Group#conditions` and `Negation#condition` return the conditions as given.
-- Step names (in steps and entries) must be in a valid, ASCII-compatible encoding and must not
-  contain control characters such as line breaks, or be only whitespace, Unicode included
+- Step names (in steps and entries) follow one rule, so a step and its entries share a name:
+  they are converted to UTF-8 (binary text is read as UTF-8 bytes; a name that can't be
+  converted is rejected) and then must not contain control characters such as line breaks, or be only whitespace, Unicode included
   (`PriceWaterfall::StepName`). `all`, `any` and `not` accept plain callable children, run as
   user code. Conditions return real booleans.

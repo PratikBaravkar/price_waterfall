@@ -142,14 +142,19 @@ module PriceWaterfall
       end
 
       # @api private
-      # @return [String] a Rational or BigDecimal (as conditions parse numbers to) written as a
-      #   decimal, the way step notes write numbers: +12.5+, not +(25/2)+ or +0.125e2+
+      # @return [String] an Integer, Rational or BigDecimal (as conditions parse numbers to) written
+      #   as a decimal with {Number.format}, the way step notes write numbers: +12.5+, not +(25/2)+
+      #   or +0.125e2+. A BigDecimal with more digits than {Number.format} writes out keeps its own
+      #   short form, so it isn't converted to a huge Rational first.
       def number(value)
-        exact = value.is_a?(Rational) || (defined?(BigDecimal) && value.is_a?(BigDecimal) && value.finite?)
-        return value.inspect unless exact
+        return value.inspect unless value.is_a?(Integer) || value.is_a?(Rational) || big_decimal?(value)
+        return value.to_s if big_decimal?(value) && [value.exponent.abs, value.precision].max > Number::MAX_BITS
 
         "#{"-" if value.negative?}#{Number.format(value.abs.to_r)}"
       end
+
+      # @api private
+      def big_decimal?(value) = defined?(BigDecimal) && value.is_a?(BigDecimal) && value.finite?
 
       # @api private
       # @return [String] ISO-8601, as time window notes write times, with milliseconds when the
@@ -194,8 +199,8 @@ module PriceWaterfall
         shown << "... #{value.size - MAX_ENTRIES} more" if value.size > MAX_ENTRIES
         "[#{shown.join(", ")}]"
       end
-      private_class_method :missing?, :gaps, :missing, :missing_entries, :not_comparable, :brief, :number, :time,
-                           :object, :collection, :string, :cut, :list
+      private_class_method :missing?, :gaps, :missing, :missing_entries, :not_comparable, :brief, :number,
+                           :big_decimal?, :time, :object, :collection, :string, :cut, :list
     end
   end
 end
