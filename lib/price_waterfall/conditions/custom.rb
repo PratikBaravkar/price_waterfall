@@ -31,7 +31,22 @@ module PriceWaterfall
       # @param item [Object]
       # @param ctx [Object]
       # @return [Boolean] whether the registered operator returned a truthy value
-      def call(item, ctx) = UserCode.call(@operator, value.call(item, ctx), arg.call(item, ctx)) ? true : false
+      def call(item, ctx) = holds?(value.call(item, ctx), arg.call(item, ctx))
+
+      # @param item [Object]
+      # @param ctx [Object]
+      # @return [Array(Boolean, String)] the result of {#call}, and why, e.g.
+      #   +ctx.customer #<Customer> is not is_vip+
+      def check(item, ctx)
+        found = value.call(item, ctx)
+        given = arg.call(item, ctx)
+        held = holds?(found, given)
+        [held, Reason.operator(value, found, name, [arg, given], held:)]
+      end
+
+      private
+
+      def holds?(found, given) = UserCode.call(@operator, found, given) ? true : false
     end
   end
 end

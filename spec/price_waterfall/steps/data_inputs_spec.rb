@@ -116,7 +116,8 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
     end
 
     it "skips when the condition does not hold" do
-      expect(black_friday.call(1000, { category: "hats" }, shopper)).to eq([1000, "skipped (condition)"])
+      expect(black_friday.call(1000, { category: "hats" }, shopper))
+        .to eq([1000, 'skipped (condition: item.category "hats" not in ["apparel", "shoes"])'])
     end
 
     it "applies when a not_in list is missing from the context" do
@@ -136,7 +137,8 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
 
     it "checks a between: range from the context has exactly two bounds" do
       step = steps::Percent.new(:p, 10, condition: { ctx: "total", between: { ctx: "range" } })
-      expect(step.call(100, {}, { total: 25, range: [10, 20, 30] })).to eq([100, "skipped (condition)"])
+      expect(step.call(100, {}, { total: 25, range: [10, 20, 30] }))
+        .to eq([100, "skipped (condition: ctx.total 25 can't be compared with [10, 20, 30])"])
     end
 
     it "accepts a Set from the context for in" do
@@ -149,9 +151,41 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
         .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :promo: condition\.gte: must be a number/)
     end
 
+    it "writes a true fact for a skip_if: with not:" do
+      step = steps::Percent.new(:promo, 10, skip_if: { not: { item: "qty", gte: 10 } })
+      expect(step.call(1000, { qty: 4 }, {})).to eq([1000, "skipped (skip_if: item.qty 4 < 10)"])
+    end
+
+    it "writes true facts for an any: that failed" do
+      step = steps::Percent.new(:promo, 10, condition: { any: [{ item: "qty", gte: 10 }, { ctx: "vip", eq: true }] })
+      expect(step.call(1000, { qty: 4 }, { vip: false }))
+        .to eq([1000, "skipped (condition: item.qty 4 < 10 and ctx.vip false != true)"])
+    end
+
+    it "explains a BasicObject value by its class" do
+      step = steps::Percent.new(:p, 10, condition: { item: "o", eq: 1 })
+      expect(step.call(1000, { o: BasicObject.new }, {}))
+        .to eq([1000, "skipped (condition: item.o #<BasicObject> != 1)"])
+    end
+
+    it "still skips when a source raises while the note is written" do
+      answers = [0]
+      once = ->(_item, _ctx) { answers.shift || raise("no") }
+      step = steps::Percent.new(:p, 10, condition: { source: "once", eq: 1 }, sources: { once: })
+      expect(step.call(1000, {}, {})).to eq([1000, "skipped (condition)"])
+    end
+
+    it "notes a skip without a reason when a source gives a different answer the second time" do
+      answers = [false, true]
+      step = steps::Percent.new(:promo, 10, condition: { source: "flaky", eq: true },
+                                            sources: { flaky: ->(_item, _ctx) { answers.shift } })
+      expect(step.call(1000, {}, {})).to eq([1000, "skipped (condition)"])
+    end
+
     it "accepts a data condition for skip_if:" do
       step = steps::Percent.new(:promo, 10, skip_if: { item: "net_price", present: true })
-      expect(step.call(1000, { net_price: true }, {})).to eq([1000, "skipped (condition)"])
+      expect(step.call(1000, { net_price: true }, {}))
+        .to eq([1000, "skipped (skip_if: item.net_price true is present)"])
     end
 
     it "names the step and the condition's position in errors" do
@@ -161,7 +195,8 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
 
     it "is false rather than raising for a coupon code with an invalid encoding" do
       step = steps::Percent.new(:coupon, 10, condition: { ctx: "coupon", blank: true })
-      expect(step.call(1000, {}, { coupon: "\xFF" })).to eq([1000, "skipped (condition)"])
+      expect(step.call(1000, {}, { coupon: "\xFF" }))
+        .to eq([1000, 'skipped (condition: ctx.coupon "\xFF" is not blank)'])
     end
 
     it "blames a registered operator that raises on user code" do

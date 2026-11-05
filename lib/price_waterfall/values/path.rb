@@ -51,6 +51,12 @@ module PriceWaterfall
         lookup.nil? ? nil : read(value, Path.names_for(lookup))
       end
 
+      # @return [String] how a trace names this path: +item.qty+, +ctx.price_list[item.sku]+
+      def label
+        text = "#{root}.#{segments.join(".")}"
+        key ? "#{text}[#{Conditions::Reason.label(key)}]" : text
+      end
+
       # @api private
       # @return [Array] the keys a lookup key is tried as: itself, then its other String / Symbol
       #   forms. A String with an invalid encoding can't be a Symbol, so it is only tried as it is.

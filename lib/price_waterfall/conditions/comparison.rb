@@ -66,6 +66,28 @@ module PriceWaterfall
       # @return [Boolean]
       def call(item, ctx) = test(value.call(item, ctx), operand.call(item, ctx))
 
+      # @param item [Object]
+      # @param ctx [Object]
+      # @return [Array(Boolean, String)] whether the comparison holds, and why
+      def check(item, ctx)
+        found = value.call(item, ctx)
+        against = operand.call(item, ctx)
+        held, comparable = evaluate(found, against)
+        [held, Reason.comparison(value, found, operator, [operand, against], held:, comparable:)]
+      end
+
+      # @api private
+      # @return [Boolean] whether +value+ and +operand+ are of kinds the operator can compare
+      def self.comparable?(operator, value, operand)
+        case operator
+        when :gt, :gte, :lt, :lte then !order(value, operand).nil?
+        when :between
+          operand.is_a?(Array) && operand.size == 2 && operand.none? { |bound| order(value, bound).nil? }
+        when :in, :not_in then !list(operand).nil?
+        else true
+        end
+      end
+
       # @api private
       # @return [Integer, nil] +left <=> right+ for two real numbers or two Times, otherwise +nil+
       def self.order(left, right)
@@ -99,10 +121,21 @@ module PriceWaterfall
       # An object from the item or context whose +==+ or +<=>+ raises can't be compared, so the
       # comparison is false. Errors while reading the value or operand (from a registered source,
       # or a context that isn't a Hash) are raised before this.
+      # Always +true+ or +false+: +eq+ would otherwise return whatever the value's +==+ returns.
       def test(value, operand)
-        @test.call(value, operand)
+        @test.call(value, operand) ? true : false
       rescue StandardError
         false
+      end
+
+      # {#test}, and whether the two could be compared at all, for a reason; {#call} skips the
+      # second part. A test that raised is false and can't be compared, so a value whose +==+ or
+      # +<=>+ raises reads "can't be compared".
+      def evaluate(value, operand)
+        held = @test.call(value, operand) ? true : false
+        [held, held || Comparison.comparable?(operator, value, operand)]
+      rescue StandardError
+        [false, false]
       end
     end
   end

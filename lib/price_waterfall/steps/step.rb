@@ -13,8 +13,11 @@ module PriceWaterfall
     #
     # Steps are frozen on creation and keep no state between calls, so they are thread-safe.
     class Step
-      # Note recorded when +condition:+ / +skip_if:+ skips the step.
+      # Note recorded when a callable +condition:+ skips the step; a data condition
+      # says why instead (+skipped (condition: item.qty 4 < 10)+).
       SKIPPED = "skipped (condition)"
+      # Note recorded when a callable +skip_if:+ skips the step.
+      SKIPPED_IF = "skipped (skip_if)"
 
       # @return [Symbol]
       attr_reader :name
@@ -60,6 +63,8 @@ module PriceWaterfall
       end
 
       abstract!
+
+      include Skipping
 
       # @param name [Symbol, String]
       # @param condition [#call, Hash, Boolean, nil] callable +(item, ctx)+, a condition described
@@ -112,15 +117,7 @@ module PriceWaterfall
 
       private
 
-      def build_name(name)
-        return name.to_sym if (name.is_a?(Symbol) || name.is_a?(String)) && !name.to_s.strip.empty?
-
-        raise ConfigurationError, "step name must be a non-blank Symbol or String, got #{name.inspect}"
-      rescue ConfigurationError
-        raise
-      rescue StandardError => e
-        raise ConfigurationError, "step name is invalid: #{e.class}: #{e.message}"
-      end
+      def build_name(name) = StepName.check!(name, ConfigurationError, "step name")
 
       # @return [Hash] the registered sources, used while subclasses build their inputs
       attr_reader :sources
@@ -145,21 +142,6 @@ module PriceWaterfall
         Resolver.build(value)
       rescue ConfigurationError => e
         raise ConfigurationError, "#{label}: #{e.message}"
-      end
-
-      # @return [String, nil] why the step is skipped, or +nil+ when it runs
-      def skip_note(item, ctx)
-        window_note(ctx) || (active?(item, ctx) ? nil : SKIPPED)
-      end
-
-      def window_note(ctx)
-        window&.skip_note(window.now_from(ctx) || invoke(window.clock))
-      end
-
-      def active?(item, ctx)
-        return false if condition && !invoke(condition, item, ctx)
-
-        !(skip_if && invoke(skip_if, item, ctx))
       end
 
       # @return [Array(Integer, String)]

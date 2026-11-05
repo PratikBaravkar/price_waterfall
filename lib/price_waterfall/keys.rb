@@ -26,11 +26,12 @@ module PriceWaterfall
     # @api private
     def name_for(key, allowed, at)
       unless key.is_a?(Symbol) || key.is_a?(String)
-        raise ConfigurationError, "#{at}: keys must be Strings or Symbols, got #{key.inspect}"
+        raise ConfigurationError, "#{at}: keys must be Strings or Symbols, got #{Conditions::Reason.show(key)}"
       end
 
       allowed.find { |name| name.name == key.to_s } ||
-        raise(ConfigurationError, "#{at}: unknown key #{key.to_s.inspect} (expected one of: #{allowed.join(", ")})")
+        raise(ConfigurationError, "#{at}: unknown key #{Conditions::Reason.show(key.to_s)} " \
+                                  "(expected one of: #{allowed.join(", ")})")
     end
     private_class_method :name_for
   end

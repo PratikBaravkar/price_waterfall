@@ -64,6 +64,9 @@ module PriceWaterfall
       # @param ctx [Object]
       # @return [Object] whatever the callable returns
       def call(item, ctx) = UserCode.call(callable, item, ctx)
+
+      # @return [String] how a trace names a callable
+      def label = "callable"
     end
   end
 end

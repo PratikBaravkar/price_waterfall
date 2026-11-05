@@ -79,3 +79,45 @@
   `skipped (not active: starts ...)` / `skipped (expired ...)`.
 - README sections for steps, value sources, conditions in data and time windows; every README
   example is run by the spec suite.
+- `PriceWaterfall::Entry` (one step of a trace: `step`, `before`, `after`, `delta`, `note`) and
+  `PriceWaterfall::Result` (`cents`, frozen `entries`, `version`, `explain`, `to_h`). Both are
+  frozen, validated (whole non-negative cents; entries must follow on from each other; `version`
+  is a String or nil) and compare by value. `explain` writes one line per step with names aligned
+  and prices right-aligned; `to_h` is ready to store as JSON.
+- Skipped data conditions say why in the note, always as a true fact:
+  `skipped (condition: item.qty 4 < 10)`,
+  `skipped (condition: item.qty "12" can't be compared with 10)`, `item.qty is missing`,
+  `skipped (skip_if: item.net_price true is present)`. `not` passes its inner fact through; a
+  failed `any` joins its branches' facts with "and", capped at three plus a count. A missing
+  operand is named (`ctx.min_qty is missing`), and every side when more than one is
+  missing (`item.coupon and ctx.used are missing`, `item.qty and ctx.lo are missing`). Numbers are
+  written as decimals (`item.qty 4 < 12.5`, not `(25/2)`), and times, including an object that
+  says it is a Time (`ActiveSupport::TimeWithZone`), in ISO-8601 like time window notes. `all`
+  and `any` need at least one condition however they are built. The reason is worked out only on the skip path; if
+  it disagrees with the decision (a changing source), fails, or the condition is a callable, the
+  note is just `skipped (condition)` or `skipped (skip_if)`, so writing a note never stops pricing. Values are shortened
+  (each list entry on its own, so the count of the rest always shows), nested lists are written
+  as `[...]`, Hashes show only their size, objects other than simple values show only their class
+  (`#<User>`), and anything that can't be written safely is `#<unprintable>`. `explain` escapes
+  control characters, line separators and every invisible format character (bidirectional
+  controls, zero-width spaces, tag characters such as `\u{E0041}`) except the zero-width joiner,
+  non-joiner and soft hyphen, in notes and names (backslashes are kept, so values in condition
+  reasons aren't escaped twice). It converts both to
+  UTF-8 first, so mixed encodings, or one Ruby can't convert, can't make it raise. Numbers of
+  more than 36 digits are written approximately, in the same form whatever their type
+  (`BigDecimal("1e1000000")` in item data as `~1e1000000`, `10**50` as `~1.0e+50`, a negative
+  one as `~-1e300000`), in condition reasons and `Tiered` notes alike, so a huge value can't
+  make a note slow and a long one isn't cut short.
+- `Entry.new` accepts the `delta` that `to_h` writes and checks it; `Entry.from_h` and
+  `Result.from_h` read stored results back (Symbol or String keys), keeping step names, notes and `version` in UTF-8 so `to_h` can
+  always be written as JSON, and checking `cents` and each `delta` (Integers)
+  against the entries. Every problem with a stored row, including a bad `version`, raises
+  `InvalidAmount` naming the entry (`result.entries[3]: ...`). Errors about results, entries,
+  step names, prices and data keys shorten the values they show, as notes do. A missing value or
+  argument of a registered operator, or a missing bound of `between`, is named
+  (`ctx.lo is missing`). `Group#conditions` and `Negation#condition` return the conditions as given.
+- Step names (in steps and entries) follow one rule, so a step and its entries share a name:
+  they are converted to UTF-8 (binary text is read as UTF-8 bytes; a name that can't be
+  converted is rejected) and then must not contain control characters such as line breaks, or be only whitespace, Unicode included
+  (`PriceWaterfall::StepName`). `all`, `any` and `not` accept plain callable children, run as
+  user code. Conditions return real booleans.
