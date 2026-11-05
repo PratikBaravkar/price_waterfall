@@ -121,3 +121,7 @@
   converted is rejected) and then must not contain control characters such as line breaks, or be only whitespace, Unicode included
   (`PriceWaterfall::StepName`). `all`, `any` and `not` accept plain callable children, run as
   user code. Conditions return real booleans.
+- Numbers parsed from a BigDecimal or a numeric String (percentages, `Tiered` quantities and
+  minimums, numbers in data conditions) may have at most 1000 digits, and a power of ten of at
+  most 1000 either way; a bigger one is rejected with `InvalidAmount` before it is converted, so
+  a huge value in request data (`BigDecimal("1e100000000")`) can't hold up pricing.
