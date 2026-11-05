@@ -19,15 +19,11 @@ module PriceWaterfall
     # @param steps [Array<Steps::Step>] a {Steps::Base} first, then the steps that change the price
     # @param version [String, nil] the rule set's version (a date, git sha, database row id ...)
     # @raise [ConfigurationError] unless the steps form a valid pipeline: a {Steps::Base} first and
-    #   only there, unique names, and the unnamed +:rounding+ step, if any, last; or +version+ is
-    #   neither a String nor +nil+
+    #   only there, unique names, and the step named +:rounding+, if any, a {Steps::Round} and
+    #   last; or +version+ is neither a String nor +nil+
     def initialize(steps, version: nil)
-      unless version.nil? || version.is_a?(String)
-        raise ConfigurationError, "version must be a String or nil, got #{Conditions::Reason.show(version)}"
-      end
-
+      @version = Result.version(version)
       @steps = Pipeline.check!(steps).dup.freeze
-      @version = version && -Result.utf8(version)
       freeze
     end
 
@@ -87,10 +83,16 @@ module PriceWaterfall
 
     # @api private
     # The unnamed rounding step rounds the final price, so nothing may change it afterwards; a
-    # pipeline that rounds earlier names that step (+rounding :floor, name: :pre_tax+).
+    # pipeline that rounds earlier names that step (+rounding :floor, name: :pre_tax+). The name
+    # +:rounding+ is kept for it, so a trace's "rounding" line is always the final rounding.
     def self.check_rounding!(steps)
-      index = steps.index { |step| step.is_a?(Steps::Round) && step.name == :rounding }
-      return if index.nil? || index == steps.size - 1
+      index = steps.index { |step| step.name == :rounding }
+      return if index.nil?
+      unless steps[index].is_a?(Steps::Round)
+        raise ConfigurationError.new(":rounding: the name :rounding is kept for the rounding step; give this " \
+                                     "step another name", step: :rounding)
+      end
+      return if index == steps.size - 1
 
       raise ConfigurationError.new(":rounding must be the last step; give an earlier rounding its own name " \
                                    "(rounding :floor, name: :pre_tax)", step: :rounding)

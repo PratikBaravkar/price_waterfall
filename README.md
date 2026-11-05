@@ -299,11 +299,11 @@ pricing.names  # => [:base, :contract, :customer_tier, :loyalty, :volume, :min_m
 
 | DSL | Step | |
 |---|---|---|
-| `base value` or `base { \|item, ctx\| ... }` | `Base` | named `:base` unless given `name:` |
+| `base value` or `base { \|item, ctx\| ... }` | `Base` | named `:base` unless given a name: `base :msrp do ... end` or `name: :msrp` |
 | `override name, value` | `Override` | |
 | `percent name, value` / `surcharge name, value` | `Percent` / `Surcharge` | |
 | `amount name, value` | `Amount` | caps at 0; `cap: false` raises instead |
-| `tiered name, tiers, quantity: value` | `Tiered` | |
+| `tiered name, { tiers }, quantity: value` | `Tiered` | the tiers need braces, or Ruby reads them as keywords |
 | `step(name) { \|cents, item, ctx\| ... }` | `Custom` | returns `[new_cents, note]` |
 | `rounding mode, to: n` | `Round` | named `:rounding` unless given `name:` |
 
@@ -313,7 +313,8 @@ pricing.names  # => [:base, :contract, :customer_tier, :loyalty, :volume, :min_m
   a [data condition](#conditions-in-data), `true` or `false`. `starts_at:` and `ends_at:` limit a
   step to a [time window](#time-windows).
 - **Shared settings**: `define(sources:, operators:, clock:)` passes them to every step, so data
-  inputs and conditions can name your sources and operators.
+  inputs and conditions can name your sources and operators. A step's own `sources:` or
+  `operators:` are added to the shared ones, replacing any with the same name.
 - **A block with an argument keeps your `self`**, so your own methods and instance variables work
   inside it:
 
@@ -326,11 +327,13 @@ pricing.names  # => [:base, :contract, :customer_tier, :loyalty, :volume, :min_m
   ```
 
 - **Checked when defined**, as `PriceWaterfall::ConfigurationError`: the first step is a base, and
-  only the first; step names are unique; the unnamed `:rounding` step, if any, is last (name an
-  earlier one: `rounding :floor, name: :pre_tax`); and each step's own checks.
+  only the first; step names are unique; the name `:rounding` is kept for the rounding step, which
+  is last (name an earlier one: `rounding :floor, name: :pre_tax`); the shared settings; each
+  step's own checks; and each DSL call, so a forgotten value or a mistyped keyword names the step.
 
 ```ruby
 PriceWaterfall.define { percent :promo, 10 } # raises PriceWaterfall::ConfigurationError
+PriceWaterfall.define { base(100) && percent(:promo) } # raises PriceWaterfall::ConfigurationError
 ```
 
 ## Results and explain
