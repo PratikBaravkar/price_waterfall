@@ -9,9 +9,11 @@ module PriceWaterfall
 
     # Most decimal places {format} writes exactly.
     MAX_DECIMALS = 20
-    # Largest numerator or denominator, in bits (about 77 digits), that {format} writes out; a
-    # bigger number is written approximately, so a huge value in request data can't make a note slow.
-    MAX_BITS = 256
+    # Most digits {format} writes out; a bigger number is written approximately, so a huge value
+    # in request data can't make a note slow, and a long one isn't cut short in a note.
+    MAX_DIGITS = 36
+    # {MAX_DIGITS} in bits, the limit for a numerator or denominator.
+    MAX_BITS = (MAX_DIGITS * Math.log2(10)).floor
 
     module_function
 
@@ -38,7 +40,7 @@ module PriceWaterfall
 
     # Writes a parsed, non-negative number for trace notes: exact decimals as decimals ("12",
     # "9.5", "0.0000001"), anything else as its nearest Float ("0.3333333333333333"). A number too
-    # big or too precise to write quickly (see {MAX_BITS}) is written approximately: "~1.0e+100",
+    # big or too precise to write out (see {MAX_DIGITS}) is written approximately: "~1.0e+50",
     # or "~1e1000000" beyond what a Float can hold.
     #
     # @param number [Integer, Rational] 0 or more

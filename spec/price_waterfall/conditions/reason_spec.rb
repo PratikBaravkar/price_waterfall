@@ -43,12 +43,14 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
     describe "a huge number" do
       let(:huge) do
         require "bigdecimal"
-        [BigDecimal("1e1000000"), 10**100_000, Rational(1, 10**100_000), Rational(3 * (10**100), 7)]
+        [BigDecimal("1e1000000"), 10**100_000, Rational(1, 10**100_000), Rational(3 * (10**100), 7),
+         BigDecimal("-1e-1000000"), -(10**300_000), 10**50, BigDecimal("1#{"0" * 50}")]
       end
 
-      it "is written approximately" do
+      it "is written approximately, the same way whatever its type, signed inside the tilde" do
         expect(huge.map { |value| described_class.show(value) })
-          .to eq(["0.1e1000001", "~1e100000", "~1e-100000", "~4.2857142857142854e+99"])
+          .to eq(["~1e1000000", "~1e100000", "~1e-100000", "~4.2857142857142854e+99",
+                  "~-1e-1000000", "~-1e300000", "~1.0e+50", "~1.0e+50"])
       end
 
       it "is written quickly, so request data can't make a note slow" do

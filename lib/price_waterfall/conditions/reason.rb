@@ -144,13 +144,29 @@ module PriceWaterfall
       # @api private
       # @return [String] an Integer, Rational or BigDecimal (as conditions parse numbers to) written
       #   as a decimal with {Number.format}, the way step notes write numbers: +12.5+, not +(25/2)+
-      #   or +0.125e2+. A BigDecimal with more digits than {Number.format} writes out keeps its own
-      #   short form, so it isn't converted to a huge Rational first.
+      #   or +0.125e2+. A huge number is written approximately, signed inside the tilde: +~-1e300000+.
       def number(value)
         return value.inspect unless value.is_a?(Integer) || value.is_a?(Rational) || big_decimal?(value)
-        return value.to_s if big_decimal?(value) && [value.exponent.abs, value.precision].max > Number::MAX_BITS
 
-        "#{"-" if value.negative?}#{Number.format(value.abs.to_r)}"
+        text = huge_decimal?(value) ? approximate_decimal(value.abs) : Number.format(value.abs.to_r)
+        return text unless value.negative?
+
+        text.start_with?("~") ? "~-#{text[1..]}" : "-#{text}"
+      end
+
+      # @api private
+      # A BigDecimal with more digits than {Number.format} writes out isn't converted to a huge
+      # Rational first.
+      def huge_decimal?(value)
+        big_decimal?(value) && [value.exponent.abs, value.precision].max > Number::MAX_DIGITS
+      end
+
+      # @api private
+      # @return [String] a positive BigDecimal written approximately, like {Number.format} writes a
+      #   huge Rational: +~1.0e+50+, or +~1e1000000+ beyond what a Float can hold
+      def approximate_decimal(value)
+        float = value.to_f
+        float.finite? && !float.zero? ? "~#{float}" : "~1e#{value.exponent - 1}"
       end
 
       # @api private
@@ -200,7 +216,8 @@ module PriceWaterfall
         "[#{shown.join(", ")}]"
       end
       private_class_method :missing?, :gaps, :missing, :missing_entries, :not_comparable, :brief, :number,
-                           :big_decimal?, :time, :object, :collection, :string, :cut, :list
+                           :huge_decimal?, :approximate_decimal, :big_decimal?, :time, :object, :collection,
+                           :string, :cut, :list
     end
   end
 end

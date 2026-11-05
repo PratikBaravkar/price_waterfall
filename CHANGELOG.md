@@ -102,9 +102,11 @@
   control characters, line separators and every invisible format character (bidirectional
   controls, zero-width spaces, tag characters such as `\u{E0041}`) except the zero-width joiner,
   non-joiner and soft hyphen, and doubles backslashes, in notes and names. It converts both to
-  UTF-8 first, so mixed encodings, or one Ruby can't convert, can't make it raise. Numbers too
-  big or too precise to write quickly (`BigDecimal("1e1000000")` in item data) are written
-  approximately (`~1e100000`), in condition reasons and `Tiered` notes alike.
+  UTF-8 first, so mixed encodings, or one Ruby can't convert, can't make it raise. Numbers of
+  more than 36 digits are written approximately, the same way whatever their type
+  (`BigDecimal("1e1000000")` in item data as `~1e1000000`, `10**50` as `~1.0e+50`, a negative
+  one as `~-1e300000`), in condition reasons and `Tiered` notes alike, so a huge value can't
+  make a note slow and a long one isn't cut short.
 - `Entry.new` accepts the `delta` that `to_h` writes and checks it; `Entry.from_h` and
   `Result.from_h` read stored results back (Symbol or String keys), keeping step names, notes and `version` in UTF-8 so `to_h` can
   always be written as JSON, and checking `cents` and each `delta` (Integers)
