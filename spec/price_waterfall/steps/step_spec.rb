@@ -18,7 +18,22 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
     it "rejects a name with an invalid encoding" do
       expect { step_class.new("bad\xFF") }
-        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name is invalid/)
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name must be text that converts to UTF-8/)
+    end
+
+    it "rejects a name that can't be converted to UTF-8" do
+      expect { step_class.new((+"a").force_encoding("UTF-7")) }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep name must be text that converts to UTF-8/)
+    end
+
+    it "keeps its name in UTF-8, so the entries it makes have the same name" do
+      step = step_class.new("rabais_\xC3\xA9t\xC3\xA9".b)
+      expect([step.name, PriceWaterfall::Entry.new(step: step.name, before: 0, after: 0, note: "").step])
+        .to eq(%i[rabais_été rabais_été])
+    end
+
+    it "converts a name in an encoding that isn't ASCII-compatible" do
+      expect(step_class.new("ab".encode("UTF-16LE")).name).to eq(:ab)
     end
 
     it "reports an unexpected error while building as ConfigurationError naming the step" do
@@ -29,6 +44,12 @@ RSpec.describe PriceWaterfall::Steps::Step do
     it "rejects a nil name" do
       expect { step_class.new(nil) }
         .to raise_error(PriceWaterfall::ConfigurationError, "step name must be a non-blank Symbol or String, got nil")
+    end
+
+    it "rejects a name with a line break, which would break explain" do
+      expect { step_class.new("a\nb") }
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        'step name must not contain control characters such as line breaks, got "a\nb"')
     end
 
     it "rejects an empty name" do
@@ -201,7 +222,7 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
       it "rejects a Rational without the decimal hint" do
         expect { step_class.new(:promo).call(10, { result: Rational(1, 2) }, {}) }
-          .to raise_error(PriceWaterfall::InvalidAmount, %r{got Rational \(1/2\)\z})
+          .to raise_error(PriceWaterfall::InvalidAmount, /got Rational 0.5\z/)
       end
 
       it "rejects nil" do
@@ -251,7 +272,7 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
       it "skips when unless: is truthy" do
         step = step_class.new(:promo, skip_if: ->(_item, ctx) { ctx[:staff] })
-        expect(step.call(10, {}, { staff: true })).to eq([10, "skipped (condition)"])
+        expect(step.call(10, {}, { staff: true })).to eq([10, "skipped (skip_if)"])
       end
 
       it "runs when unless: is falsy" do
@@ -261,7 +282,7 @@ RSpec.describe PriceWaterfall::Steps::Step do
 
       it "skips when if: passes but unless: matches" do
         step = step_class.new(:promo, condition: true, skip_if: true)
-        expect(step.call(10, {}, {})).to eq([10, "skipped (condition)"])
+        expect(step.call(10, {}, {})).to eq([10, "skipped (skip_if)"])
       end
 
       it "accepts a literal false condition" do

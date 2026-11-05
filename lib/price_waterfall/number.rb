@@ -9,6 +9,11 @@ module PriceWaterfall
 
     # Most decimal places {format} writes exactly.
     MAX_DECIMALS = 20
+    # Most digits {format} writes out; a bigger number is written approximately, so a huge value
+    # in request data can't make a note slow, and a long one isn't cut short in a note.
+    MAX_DIGITS = 36
+    # Smallest numerator or denominator that has more than {MAX_DIGITS} digits.
+    TOO_LONG = 10**MAX_DIGITS
 
     module_function
 
@@ -34,19 +39,37 @@ module PriceWaterfall
     end
 
     # Writes a parsed, non-negative number for trace notes: exact decimals as decimals ("12",
-    # "9.5", "0.0000001"), anything else as its nearest Float ("0.3333333333333333").
+    # "9.5", "0.0000001"), anything else as its nearest Float ("0.3333333333333333"). A number too
+    # big or too precise to write out (see {MAX_DIGITS}) is written approximately: "~1.0e+50",
+    # or "~1e1000000" beyond what a Float can hold.
     #
     # @param number [Integer, Rational] 0 or more
     # @return [String]
     # @example
     #   Number.format(Rational(19, 2))  # => "9.5"
     def format(number)
+      return approximate(number) if huge?(number)
+
       scale = decimal_places(number, MAX_DECIMALS)
       return number.to_f.to_s if scale.nil?
       return number.to_i.to_s if scale.zero?
 
       whole, fraction = (number * (10**scale)).to_i.divmod(10**scale)
       "#{whole}.#{fraction.to_s.rjust(scale, "0")}"
+    end
+
+    # Writes a non-negative BigDecimal like {format}, without turning a huge one into a huge
+    # Rational first.
+    #
+    # @param decimal [BigDecimal] finite, 0 or more
+    # @return [String]
+    # @example
+    #   Number.format_decimal(BigDecimal("1e1000000"))  # => "~1e1000000"
+    def format_decimal(decimal)
+      return format(decimal.to_r) if [decimal.exponent.abs, decimal.precision].max <= MAX_DIGITS
+
+      float = decimal.to_f
+      float.finite? && !float.zero? ? "~#{float}" : "~1e#{decimal.exponent - 1}"
     end
 
     # @param number [Integer, Rational]
@@ -56,6 +79,19 @@ module PriceWaterfall
     # @example
     #   Number.decimal_places(Rational(1, 8), 6)  # => 3
     def decimal_places(number, max) = (0..max).find { |n| (number * (10**n)).denominator == 1 }
+
+    # @api private
+    # Comparing with {TOO_LONG} looks at sizes first, so it is quick however big +number+ is.
+    def huge?(number) = number.numerator >= TOO_LONG || number.denominator >= TOO_LONG
+
+    # @api private
+    # Works from the sizes alone, so it is quick however big +number+ is.
+    def approximate(number)
+      float = number.to_f
+      return "~#{float}" if float.finite? && !float.zero?
+
+      "~1e#{((number.numerator.bit_length - number.denominator.bit_length) * Math.log10(2)).round}"
+    end
 
     # @api private
     def from_number(value, label)
@@ -75,6 +111,6 @@ module PriceWaterfall
     def invalid(value, label)
       raise InvalidAmount, "#{label} must be a number, got #{value.class} #{value.inspect}"
     end
-    private_class_method :from_number, :from_string, :invalid
+    private_class_method :huge?, :approximate, :from_number, :from_string, :invalid
   end
 end

@@ -69,7 +69,9 @@ module PriceWaterfall
       return Number.format(pct) if Number.decimal_places(pct, MAX_DECIMALS)
 
       scale = 10**MAX_DECIMALS
-      "~#{Number.format(Rational(HALF_UP.call(pct * scale), scale))}"
+      rounded = Number.format(Rational(HALF_UP.call(pct * scale), scale))
+      # A huge percentage is already marked approximate by Number.format.
+      rounded.start_with?("~") ? rounded : "~#{rounded}"
     end
   end
 end

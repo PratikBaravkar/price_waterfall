@@ -118,6 +118,10 @@ RSpec.describe PriceWaterfall::Percentage do
   end
 
   describe ".format" do
+    it "marks a huge inexact percentage approximate once" do
+      expect(described_class.format((10**40) + Rational(1, 3))).to eq("~1.0e+40")
+    end
+
     it "prints a whole percentage without decimals" do
       expect(described_class.format(Rational(10))).to eq("10")
     end

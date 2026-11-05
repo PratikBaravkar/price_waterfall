@@ -2,7 +2,9 @@
 
 # Runs every Ruby example in README.md, so the docs can't drift from the code.
 #
-# - A line ending in "# => value" checks that the expression before it equals the value.
+# - A line ending in "# => value" checks that the expression before it equals the value. For a
+#   long expression, "# => value" (or "# raises") may go on the next line instead, right after
+#   the expression.
 # - A line ending in "# raises Some::Error" checks that the expression raises it.
 # - A block preceded by "<!-- readme-spec: skip ... -->" is not run (e.g. a planned API).
 module ReadmeExamples
@@ -19,14 +21,40 @@ module ReadmeExamples
 
   # Turns the "# =>" and "# raises" annotations into expectations.
   def self.with_expectations(code)
-    code.gsub(/^(\s*)(.+?)\s+# => (.+)$/, "\\1expect(\\2).to eq(\\3)")
-        .gsub(/^(\s*)(.+?)\s+# raises ([\w:]+)$/, "\\1expect { \\2 }.to raise_error(\\3)")
+    joined(code).gsub(/^([ \t]*)(.+?)[ \t]+# => (.+)$/, "\\1expect(\\2).to eq(\\3)")
+                .gsub(/^([ \t]*)(.+?)[ \t]+# raises ([\w:]+)$/, "\\1expect { \\2 }.to raise_error(\\3)")
+  end
+
+  # Joins each "# =>" or "# raises" line onto the expression on the line right before it.
+  # @raise [ArgumentError] if that line is blank, missing or already has a comment, so a "# =>"
+  #   is never skipped or checked against the wrong expression
+  def self.joined(code)
+    code.lines.each_with_object([]) do |line, lines|
+      next lines << line unless line.match?(/\A[ \t]*# (?:=>|raises) /)
+
+      previous = lines.pop
+      if previous.nil? || previous.strip.empty? || previous.match?(/(?:^|\s)#(?:\s|$)/)
+        raise ArgumentError, "#{line.strip} must come right after an expression without a comment"
+      end
+
+      lines << "#{previous.chomp} #{line.strip}\n"
+    end.join
   end
 end
 
 RSpec.describe ReadmeExamples do
   it "has examples to run" do
     expect(described_class.blocks.count { |block| !block[:skip] }).to be > 3
+  end
+
+  it "joins a \"# =>\" line onto the expression before it" do
+    expect(described_class.with_expectations("x = 1 +\n  1\nx\n# => 2\n")).to eq("x = 1 +\n  1\nexpect(x).to eq(2)\n")
+  end
+
+  it "rejects a \"# =>\" line it can't join onto the expression right before it" do
+    ["x # note\n# => 1\n", "x\n# => 1\n# => 2\n", "x = 1\n\n# => 2\n", "# => 1\n"].each do |code|
+      expect { described_class.with_expectations(code) }.to raise_error(ArgumentError, /must come right after/)
+    end
   end
 
   described_class.blocks.reject { |block| block[:skip] }.each do |block|

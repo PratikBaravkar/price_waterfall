@@ -110,7 +110,7 @@ rejected when the step is built, so a typo can't apply a discount to everyone.
 
 ```ruby
 promo = PriceWaterfall::Steps::Percent.new(:promo, 10, skip_if: ->(item, _ctx) { item[:net_price] })
-promo.call(1000, { net_price: true }, {}) # => [1000, "skipped (condition)"]
+promo.call(1000, { net_price: true }, {}) # => [1000, "skipped (skip_if)"]
 ```
 
 ### Errors
@@ -172,6 +172,10 @@ PriceWaterfall::Resolver.build({ "value" => { "min" => 1 } }).call({}, {}) # => 
 - A source is a callable `(item, ctx)` passed in `sources:`. Data can only name sources you
   registered, and an unknown name is rejected when the step is built, as is a name registered
   twice (`"vip"` and `:vip`).
+- Keep sources and operators cheap and free of side effects: when a data condition skips a step,
+  it runs once more to write the note, so a source that queries a database runs twice for that
+  step. If that second run gives a different answer or raises, the step still skips, with the
+  note `skipped (condition)` or `skipped (skip_if)`.
 
 > **Build `item` and `ctx` yourself.** Data paths and conditions read whatever these Hashes
 > contain, so never pass request params straight in (`ctx = params.to_h`): a customer could add
@@ -198,8 +202,26 @@ black_friday = PriceWaterfall::Steps::Percent.new(
                          { "ctx" => "customer.group", "not_eq" => "staff" }] }
 )
 black_friday.call(1000, { category: "shoes" }, { customer: { group: "retail" } }) # => [800, "-200 (20%)"]
-black_friday.call(1000, { category: "shoes" }, { customer: { group: "staff" } })  # => [1000, "skipped (condition)"]
+black_friday.call(1000, { category: "shoes" }, { customer: { group: "staff" } })
+# => [1000, "skipped (condition: ctx.customer.group \"staff\" == \"staff\")"]
+black_friday.call(1000, { category: "hats" }, { customer: { group: "retail" } })
+# => [1000, "skipped (condition: item.category \"hats\" not in [\"apparel\", \"shoes\"])"]
 ```
+
+- **Skipped steps say why.** The note is always a true fact: the test that did hold
+  (`item.qty 4 < 10`), `can't be compared with` when the types don't fit
+  (`item.qty "12" can't be compared with 10`), or `item.qty is missing`. `skip_if:` says what
+  matched (`skipped (skip_if: item.net_price true is present)`). `all`, `any` and `not` pass these
+  facts on: a failed `any` lists why each branch failed, joined with "and" (the first three, then
+  a count). A Ruby callable condition can't say why, so its note is just `skipped (condition)` or
+  `skipped (skip_if)`.
+- **Notes contain values.** Only simple values are written (Strings, numbers, Symbols, Times,
+  `true`, `false`, `nil`), cut to 40 characters. Numbers are written as decimals (`12.5`, as
+  conditions parse them) and times in ISO-8601, like the other notes; a list shows its first three entries and a count,
+  a Hash only its size, and any other object only its class (`#<User>`), never its attributes.
+  Strings such as an email address can still appear. Treat `explain` as
+  internal, and if you store `to_h` (an audit trail), avoid testing personal data in data
+  conditions or keep those results under the same rules as the data itself.
 
 - **No type guessing.** Values are compared as they are: `"10"` is not `10`, and a comparison that
   can't be made (`nil >= 10`, `"12" >= 10`, or an object whose `==` raises) is false, never an
@@ -250,6 +272,60 @@ customer can't move the clock through request data. Parse it yourself for a prev
 Hash is never read for "now".
 Otherwise it comes from `clock:` (a callable with no arguments), which defaults to `Time.now`.
 `clock:` is checked even on a step without a window.
+
+## Results and explain
+
+Every price comes back as a `PriceWaterfall::Result`: the final `cents`, one `Entry` per step
+(name, price before and after, the change, and the note), and the `version` of the rules that
+produced it. Pipelines (coming next) build it for you; it can also be built from entries directly:
+
+```ruby
+entry = ->(step, before, after, note) { PriceWaterfall::Entry.new(step:, before:, after:, note:) }
+result = PriceWaterfall::Result.new(
+  entries: [entry.(:base, 0, 4599, "base"),
+            entry.(:customer_tier, 4599, 4139, "-460 (10%)"),
+            entry.(:volume, 4139, 4139, "skipped (condition: item.qty 4 < 10)"),
+            entry.(:rounding, 4139, 4140, "half_up to 5")],
+  version: "2026-11-01"
+)
+result.cents                   # => 4140
+result.entries[1].delta        # => -460
+result.explain.lines.first     # => "base               4599  base\n"
+result.to_h[:entries].first    # => { step: :base, before: 0, after: 4599, delta: 4599, note: "base" }
+
+require "json"
+stored = JSON.generate(result.to_h)
+PriceWaterfall::Result.from_h(JSON.parse(stored)) == result # => true
+```
+
+`puts result.explain` prints one line per step, names aligned and prices right-aligned:
+
+```text
+base               4599  base
+customer_tier      4139  -460 (10%)
+volume             4139  skipped (condition: item.qty 4 < 10)
+rounding           4140  half_up to 5
+```
+
+- **`version`** is any String your app chooses (a date, a git sha, a database row id), so a stored
+  price can be traced back to the rules that made it.
+- **`to_h`** gives `cents`, `version` and every entry as plain values, ready to store as JSON for an
+  audit trail. **`Result.from_h`** reads it back (Symbol or String keys) and checks it: `cents` must
+  match the entries and each `delta` must equal `after - before`, so a changed row is caught.
+  Step names, notes and `version` are kept in UTF-8 (converted if needed), so `to_h` can always
+  be written as JSON, and a step and its entries always share a name. Any problem with a stored
+  row raises `InvalidAmount`, naming the entry (`result.entries[3]: ...`).
+- **`explain` is safe to print.** Notes and names are written as UTF-8 whatever their encoding, and
+  control characters, line separators and invisible format characters (text-direction controls,
+  zero-width spaces, hidden tag characters) are escaped (`\n`, `\t`, `\e`, `\u202E`, `\u200B`,
+  `\u{E0041}`), so each step stays on one line and a note can't colour, reorder or hide text in a
+  terminal or log. Backslashes are kept, so values in condition reasons read as written; a note
+  that contains the text `\n` looks like an escaped line break, but `to_h` keeps every note
+  exactly as written. The zero-width joiner and non-joiner (needed by emoji
+  and Indic scripts) and the soft hyphen are kept; flags built from tag characters (🏴 for
+  Scotland) show their tags as escapes.
+- **Entries must follow on**: each starts at the price the previous one ended at, so a trace can't
+  be stitched together wrongly. Results and entries are frozen and compare by value.
 
 ## Development
 
