@@ -228,6 +228,10 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       expect(described_class.join(%w[a b c d e])).to eq("a and b and c and 2 more")
     end
 
+    it "writes a short UTF-16 String as UTF-8 text, as it does a long one" do
+      expect(described_class.show("日本".encode("UTF-16LE"))).to eq('"日本"')
+    end
+
     it "cuts a long String in an encoding that isn't ASCII-compatible" do
       expect(described_class.show(("x" * 60).encode("UTF-16LE"))).to eq(%("#{"x" * 35}..."))
     end

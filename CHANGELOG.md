@@ -104,7 +104,7 @@
   non-joiner and soft hyphen, in notes and names (backslashes are kept, so values in condition
   reasons aren't escaped twice). It converts both to
   UTF-8 first, so mixed encodings, or one Ruby can't convert, can't make it raise. Numbers of
-  more than 36 digits are written approximately, the same way whatever their type
+  more than 36 digits are written approximately, in the same form whatever their type
   (`BigDecimal("1e1000000")` in item data as `~1e1000000`, `10**50` as `~1.0e+50`, a negative
   one as `~-1e300000`), in condition reasons and `Tiered` notes alike, so a huge value can't
   make a note slow and a long one isn't cut short.

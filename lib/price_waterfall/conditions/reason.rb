@@ -180,11 +180,12 @@ module PriceWaterfall
 
       # @api private
       # A long String is cut before +inspect+, so a huge one isn't written out first, and keeps
-      # its closing quote even when +inspect+ adds escapes for quotes or backslashes. A cut part
-      # that isn't ASCII-compatible (UTF-16) is converted to UTF-8 (see {Result.utf8}), so it can
-      # be cut; any other keeps its bytes, so invalid ones show as +\\xFF+ however long the String.
+      # its closing quote even when +inspect+ adds escapes for quotes or backslashes. A String that
+      # isn't ASCII-compatible (UTF-16) is converted to UTF-8 (see {Result.utf8}), so it can be cut
+      # and reads the same whatever its length; any other keeps its bytes, so invalid ones show as
+      # +\\xFF+ however long the String.
       def string(value)
-        text = value.inspect if value.length <= MAX_LENGTH
+        text = head(value).inspect if value.length <= MAX_LENGTH
         return text if text && text.length <= MAX_LENGTH
 
         head = head(value)
