@@ -12,6 +12,11 @@ module PriceWaterfall
     # Most digits {format} writes out; a bigger number is written approximately, so a huge value
     # in request data can't make a note slow, and a long one isn't cut short in a note.
     MAX_DIGITS = 36
+    # Most digits, or largest power of ten, {parse} accepts in a BigDecimal or a numeric String.
+    # Converting a longer one exactly takes time that grows with its size (a BigDecimal of
+    # +1e100000000+ takes over half a minute), and these values can come from request data at
+    # pricing time, so they are rejected first. No price, percentage or quantity needs more.
+    MAX_PARSED_DIGITS = 1_000
     # Smallest numerator or denominator that has more than {MAX_DIGITS} digits.
     TOO_LONG = 10**MAX_DIGITS
 
@@ -25,7 +30,8 @@ module PriceWaterfall
     # @param value [Integer, Rational, Float, BigDecimal, String]
     # @param label [String] what the number is, for the error message
     # @return [Integer, Rational]
-    # @raise [InvalidAmount] if +value+ is not a finite real number or a numeric String
+    # @raise [InvalidAmount] if +value+ is not a finite real number or a numeric String, or is a
+    #   BigDecimal or String with more than {MAX_PARSED_DIGITS} digits
     # @example
     #   Number.parse(12.5, "percentage")  # => (25/2)
     #   Number.parse("12", "quantity")    # => (12/1)
@@ -96,21 +102,36 @@ module PriceWaterfall
     # @api private
     def from_number(value, label)
       return invalid(value, label) unless value.real? && value.finite?
+      return too_long(value, label) if decimal_too_long?(value)
 
       value.is_a?(Float) ? Rational(value.to_s) : value.to_r
     end
 
     # @api private
     def from_string(value, label)
+      return too_long(value, label) if value.length > MAX_PARSED_DIGITS
       return invalid(value, label) unless value.valid_encoding? && value.strip.match?(PATTERN)
 
       Rational(value.strip)
     end
 
     # @api private
+    # Read from the BigDecimal's size, without converting it.
+    def decimal_too_long?(value)
+      defined?(BigDecimal) && value.is_a?(BigDecimal) && [value.exponent.abs, value.precision].max > MAX_PARSED_DIGITS
+    end
+
+    # @api private
+    def too_long(value, label)
+      raise InvalidAmount, "#{label} must have at most #{MAX_PARSED_DIGITS} digits, got #{value.class} " \
+                           "#{Conditions::Reason.show(value)}"
+    end
+
+    # @api private
     def invalid(value, label)
       raise InvalidAmount, "#{label} must be a number, got #{value.class} #{value.inspect}"
     end
-    private_class_method :huge?, :approximate, :from_number, :from_string, :invalid
+    private_class_method :huge?, :approximate, :from_number, :from_string, :decimal_too_long?, :too_long,
+                         :invalid
   end
 end
