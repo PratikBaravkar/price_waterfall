@@ -101,7 +101,8 @@
   (`#<User>`), and anything that can't be written safely is `#<unprintable>`. `explain` escapes
   control characters, line separators and every invisible format character (bidirectional
   controls, zero-width spaces, tag characters such as `\u{E0041}`) except the zero-width joiner,
-  non-joiner and soft hyphen, and doubles backslashes, in notes and names. It converts both to
+  non-joiner and soft hyphen, in notes and names (backslashes are kept, so values in condition
+  reasons aren't escaped twice). It converts both to
   UTF-8 first, so mixed encodings, or one Ruby can't convert, can't make it raise. Numbers of
   more than 36 digits are written approximately, the same way whatever their type
   (`BigDecimal("1e1000000")` in item data as `~1e1000000`, `10**50` as `~1.0e+50`, a negative

@@ -92,8 +92,9 @@ RSpec.describe PriceWaterfall::Result do
         .to end_with("ab\uFFFD")
     end
 
-    it "doubles backslashes, so a literal \\n can't pass for an escaped line break" do
-      expect(described_class.new(entries: [entry(:base, 0, 1, 'a\nb')]).explain).to end_with("a\\\\nb")
+    it "keeps backslashes, so a value a reason wrote with inspect isn't escaped twice" do
+      note = 'skipped (condition: item.name "5\" screen" != "x")'
+      expect(described_class.new(entries: [entry(:base, 0, 1, note)]).explain).to end_with(note)
     end
 
     it "escapes format characters in a step name" do

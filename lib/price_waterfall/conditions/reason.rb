@@ -75,7 +75,8 @@ module PriceWaterfall
       # @api private
       # @param resolvers [Array<#call>] one or more resolvers whose values are missing
       def missing(resolvers)
-        "#{resolvers.map { |resolver| label(resolver) }.join(" and ")} #{resolvers.one? ? "is" : "are"} missing"
+        labels = resolvers.map { |resolver| label(resolver) }.uniq
+        "#{labels.join(" and ")} #{labels.one? ? "is" : "are"} missing"
       end
 
       # @api private
@@ -146,25 +147,10 @@ module PriceWaterfall
       def number(value)
         return value.inspect unless value.is_a?(Integer) || value.is_a?(Rational) || big_decimal?(value)
 
-        text = huge_decimal?(value) ? approximate_decimal(value.abs) : Number.format(value.abs.to_r)
+        text = big_decimal?(value) ? Number.format_decimal(value.abs) : Number.format(value.abs.to_r)
         return text unless value.negative?
 
         text.start_with?("~") ? "~-#{text[1..]}" : "-#{text}"
-      end
-
-      # @api private
-      # A BigDecimal with more digits than {Number.format} writes out isn't converted to a huge
-      # Rational first.
-      def huge_decimal?(value)
-        big_decimal?(value) && [value.exponent.abs, value.precision].max > Number::MAX_DIGITS
-      end
-
-      # @api private
-      # @return [String] a positive BigDecimal written approximately, like {Number.format} writes a
-      #   huge Rational: +~1.0e+50+, or +~1e1000000+ beyond what a Float can hold
-      def approximate_decimal(value)
-        float = value.to_f
-        float.finite? && !float.zero? ? "~#{float}" : "~1e#{value.exponent - 1}"
       end
 
       # @api private
@@ -194,16 +180,23 @@ module PriceWaterfall
 
       # @api private
       # A long String is cut before +inspect+, so a huge one isn't written out first, and keeps
-      # its closing quote even when +inspect+ adds escapes for quotes or backslashes. The cut part
-      # is converted to UTF-8 (see {Result.utf8}), so a String in any encoding can be cut.
+      # its closing quote even when +inspect+ adds escapes for quotes or backslashes. A cut part
+      # that isn't ASCII-compatible (UTF-16) is converted to UTF-8 (see {Result.utf8}), so it can
+      # be cut; any other keeps its bytes, so invalid ones show as +\\xFF+ however long the String.
       def string(value)
         text = value.inspect if value.length <= MAX_LENGTH
         return text if text && text.length <= MAX_LENGTH
 
-        head = Result.utf8(value[0, MAX_LENGTH])
+        head = head(value)
         length = [head.length, MAX_LENGTH - 5].min
         length -= 1 while length.positive? && "#{head[0, length]}...".inspect.length > MAX_LENGTH
         "#{head[0, length]}...".inspect
+      end
+
+      # @api private
+      def head(value)
+        head = value[0, MAX_LENGTH]
+        head.encoding.ascii_compatible? ? head : Result.utf8(head)
       end
 
       # @api private
@@ -216,7 +209,7 @@ module PriceWaterfall
         "[#{shown.join(", ")}]"
       end
       private_class_method :missing?, :gaps, :missing, :missing_entries, :not_comparable, :brief, :number,
-                           :huge_decimal?, :approximate_decimal, :big_decimal?, :time, :object, :collection,
+                           :head, :big_decimal?, :time, :object, :collection,
                            :string, :cut, :list
     end
   end

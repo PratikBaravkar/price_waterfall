@@ -76,6 +76,15 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
       expect(why({ item: "qty", gte: { ctx: "min_qty" } })).to eq("item.qty and ctx.min_qty are missing")
     end
 
+    it "names a value once when both sides read it" do
+      expect(why({ item: "a", eq: { item: "a" } })).to eq("item.a is missing")
+    end
+
+    it "shows invalid bytes the same way in a short and a long String" do
+      expect([described_class.show("\xFF" * 3), described_class.show("\xFF" * 60)])
+        .to eq(['"\\xFF\\xFF\\xFF"', %("#{"\\xFF" * 8}...")])
+    end
+
     it "names both sides of an eq: that holds only because both are missing" do
       expect(why({ item: "coupon", eq: { ctx: "used" } })).to eq("item.coupon and ctx.used are missing")
     end

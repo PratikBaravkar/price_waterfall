@@ -58,6 +58,20 @@ module PriceWaterfall
       "#{whole}.#{fraction.to_s.rjust(scale, "0")}"
     end
 
+    # Writes a non-negative BigDecimal like {format}, without turning a huge one into a huge
+    # Rational first.
+    #
+    # @param decimal [BigDecimal] finite, 0 or more
+    # @return [String]
+    # @example
+    #   Number.format_decimal(BigDecimal("1e1000000"))  # => "~1e1000000"
+    def format_decimal(decimal)
+      return format(decimal.to_r) if [decimal.exponent.abs, decimal.precision].max <= MAX_DIGITS
+
+      float = decimal.to_f
+      float.finite? && !float.zero? ? "~#{float}" : "~1e#{decimal.exponent - 1}"
+    end
+
     # @param number [Integer, Rational]
     # @param max [Integer]
     # @return [Integer, nil] how many decimal places write +number+ exactly, or +nil+ if more

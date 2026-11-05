@@ -138,9 +138,10 @@ module PriceWaterfall
     end
 
     # @api private
-    # @return [String] +text+ as UTF-8 (see {.utf8}), with backslashes doubled and the characters
-    #   in {ESCAPED} written as escapes (+\\t+, +\\u202E+), so each step stays on one line and a
-    #   note can't reorder or colour a terminal or hide text.
+    # @return [String] +text+ as UTF-8 (see {.utf8}), with the characters in {ESCAPED} written as
+    #   escapes (+\\t+, +\\u202E+), so each step stays on one line and a note can't reorder or
+    #   colour a terminal or hide text. Backslashes are kept as they are, so a value a condition
+    #   reason wrote with +inspect+ (+"5\\" screen"+) isn't escaped twice.
     def self.escape(text) = utf8(text).gsub(Result::ESCAPED) { |char| Result.escaped(char) }
 
     # @api private
@@ -156,10 +157,9 @@ module PriceWaterfall
     end
 
     # @api private
-    # @return [String] +char+ written as an escape: +\\\\+ for a backslash, its +dump+ form for ASCII
-    #   (+\\t+, +\\e+), +\\uXXXX+ otherwise, or +\\u{XXXXX}+ above U+FFFF so it can't be misread
+    # @return [String] +char+ written as an escape: its +dump+ form for ASCII (+\\t+, +\\e+),
+    #   +\\uXXXX+ otherwise, or +\\u{XXXXX}+ above U+FFFF so it can't be misread
     def self.escaped(char)
-      return "\\\\" if char == "\\"
       return char.dump[1..-2] if char.ascii_only?
 
       char.ord > 0xFFFF ? format("\\u{%X}", char.ord) : format("\\u%04X", char.ord)
@@ -186,9 +186,9 @@ module PriceWaterfall
   Result::PRICE_WIDTH = 8
   # Encodings whose bytes {Result.utf8} reads as UTF-8 rather than converting.
   Result::AS_BYTES = [Encoding::UTF_8, Encoding::BINARY].freeze
-  # Characters {Result#explain} writes as escapes: backslashes, control characters, line and
-  # paragraph separators, and every invisible format character (bidirectional controls,
+  # Characters {Result#explain} writes as escapes: control characters, line and paragraph
+  # separators, and every invisible format character (bidirectional controls,
   # zero-width spaces, tag characters ...) except the three that text needs: the zero-width
   # joiner and non-joiner (emoji, Indic scripts) and the soft hyphen.
-  Result::ESCAPED = /[\\[:cntrl:]\p{Cf}\p{Zl}\p{Zp}&&[^\u00AD\u200C\u200D]]/
+  Result::ESCAPED = /[[:cntrl:]\p{Cf}\p{Zl}\p{Zp}&&[^\u00AD\u200C\u200D]]/
 end
