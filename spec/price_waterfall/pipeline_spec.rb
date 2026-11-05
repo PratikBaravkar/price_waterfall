@@ -96,6 +96,13 @@ RSpec.describe PriceWaterfall::Pipeline do
         .to raise_error(PriceWaterfall::ConfigurationError, /\A:rounding must be the last step/)
     end
 
+    it "keeps the name :rounding for a rounding step" do
+      expect { build(base, steps::Amount.new(:rounding, 1), steps::Percent.new(:promo, 10)) }
+        .to raise_error(an_instance_of(PriceWaterfall::ConfigurationError)
+          .and(having_attributes(message: /\A:rounding: the name :rounding is kept for the rounding step/,
+                                 step: :rounding)))
+    end
+
     it "accepts a named rounding step anywhere" do
       expect(build(base, steps::Round.new(:pre_tax, mode: :floor, to: 10), steps::Percent.new(:promo, 10)).names)
         .to eq(%i[base pre_tax promo])

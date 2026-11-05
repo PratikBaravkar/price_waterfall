@@ -22,11 +22,7 @@ module PriceWaterfall
     # @raise [InvalidAmount] if +entries+ is not an Array of {Entry} whose prices follow on
     # @raise [ConfigurationError] if +version+ is neither a String nor +nil+
     def initialize(entries:, version: nil)
-      unless version.nil? || version.is_a?(String)
-        raise ConfigurationError, "version must be a String or nil, got #{Conditions::Reason.show(version)}"
-      end
-
-      super(entries: Result.chain!(entries), version: version && -Result.utf8(version))
+      super(entries: Result.chain!(entries), version: Result.version(version))
     end
 
     # Ruby 3.2's +Data#with+ skips +initialize+; build through +new+ so it is validated too.
@@ -80,6 +76,16 @@ module PriceWaterfall
 
       result = new(entries: Result.stored_entries(fields[:entries]), version: Result.stored_version(fields[:version]))
       fields.key?(:cents) ? Result.check_cents!(result, fields[:cents]) : result
+    end
+
+    # @api private
+    # Shared with {Pipeline}, which keeps its version the same way.
+    # @return [String, nil] +version+ in UTF-8, frozen
+    # @raise [ConfigurationError] unless +version+ is a String or +nil+
+    def self.version(version)
+      return version && -Result.utf8(version) if version.nil? || version.is_a?(String)
+
+      raise ConfigurationError, "version must be a String or nil, got #{Conditions::Reason.show(version)}"
     end
 
     # @api private

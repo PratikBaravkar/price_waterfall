@@ -122,13 +122,19 @@
   (`PriceWaterfall::StepName`). `all`, `any` and `not` accept plain callable children, run as
   user code. Conditions return real booleans.
 - Numbers parsed from a BigDecimal or a numeric String (percentages, `Tiered` quantities and
-  minimums, numbers in data conditions) may have at most 1000 digits, and a power of ten of at
-  most 1000 either way; a bigger one is rejected with `InvalidAmount` before it is converted, so
-  a huge value in request data (`BigDecimal("1e100000000")`) can't hold up pricing.
+  minimums, numbers in data conditions) may have at most 1000 digits, counted as the number is
+  written out in decimal (`1e999` and `1e-1000` have 1000; signs, spaces and the decimal point
+  don't count); a longer one is rejected with `InvalidAmount` before it is converted, so a huge
+  value in request data (`BigDecimal("1e100000000")`) can't hold up pricing. A String that is not
+  a number is written in short in the error.
 - `PriceWaterfall.define` and `PriceWaterfall::Pipeline`: a DSL with one method per step type
   (`base`, `override`, `percent`, `surcharge`, `amount`, `tiered`, `step`, `rounding`), `if:` /
-  `unless:` for conditions, and shared `sources:`, `operators:` and `clock:` for every step. A
-  block with an argument keeps the caller's `self`. The pipeline is checked when defined (a base
-  first and only there, unique step names, the unnamed `:rounding` step last), frozen, and
+  `unless:` for conditions, and shared `sources:`, `operators:` and `clock:` for every step,
+  checked once even if no step uses them; a step's own `sources:` / `operators:` are added to the
+  shared ones. `base :msrp do ... end` names the base. A block with an argument keeps the
+  caller's `self`. Every mistake in a DSL call (a missing value, an unknown keyword, tiers
+  without braces, a wrong number of arguments) raises `ConfigurationError` naming the step. The
+  pipeline is checked when defined (a base first and only there, unique step names, the name
+  `:rounding` kept for the rounding step, which must be last), frozen, and
   `call(item, ctx)` returns a `Result` with its `version`. `Pipeline.new(steps, version:)` builds
   one from steps directly.
