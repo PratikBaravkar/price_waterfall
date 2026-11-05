@@ -119,14 +119,17 @@ RSpec.describe PriceWaterfall::Entry do
         .to raise_error(PriceWaterfall::InvalidAmount, "entry can't change delta; change step, before, after or note")
     end
 
-    it "rejects a step name with an invalid encoding" do
-      expect { described_class.new(step: "\xFF", before: 0, after: 0, note: "") }
-        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentry step must have a valid, ASCII-compatible encoding/)
+    it "keeps a step name with an invalid encoding as UTF-8, as it does notes" do
+      expect(described_class.new(step: "a\xFF", before: 0, after: 0, note: "").step.name).to eq("a\uFFFD")
     end
 
-    it "rejects a step name in an encoding that isn't ASCII-compatible" do
-      expect { described_class.new(step: "ab".encode("UTF-16LE"), before: 0, after: 0, note: "") }
-        .to raise_error(PriceWaterfall::InvalidAmount, /ASCII-compatible/)
+    it "converts a step name in an encoding that isn't ASCII-compatible" do
+      expect(described_class.new(step: "ab".encode("UTF-16LE"), before: 0, after: 0, note: "").step).to eq(:ab)
+    end
+
+    it "checks a step name after converting it, so a control character can't get in as bytes" do
+      expect { described_class.new(step: "a\xC2\x85b".b, before: 0, after: 0, note: "") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aentry step must not contain control characters/)
     end
 
     it "rejects a step of another type" do

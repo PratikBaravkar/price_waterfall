@@ -6,6 +6,8 @@ module PriceWaterfall
     class All < Group
       # The first condition that fails settles an +all+.
       SETTLES_ON = false
+      # How the group is named in data and in errors.
+      KEY = "all"
 
       # @param item [Object]
       # @param ctx [Object]

@@ -22,6 +22,10 @@ RSpec.describe PriceWaterfall::Result do
     expect(result.version).to eq("2026-11-01")
   end
 
+  it "keeps the version in UTF-8, so to_h can be written as JSON" do
+    expect(described_class.new(entries:, version: "v\xFF".b).version).to eq("v\uFFFD")
+  end
+
   it "has no version unless given one" do
     expect(described_class.new(entries:).version).to be_nil
   end
@@ -71,6 +75,11 @@ RSpec.describe PriceWaterfall::Result do
     it "escapes tag characters, which could hide text, writing them unambiguously" do
       expect(described_class.new(entries: [entry(:base, 0, 1, "ok\u{E0041}\u{E007F}")]).explain)
         .to end_with('ok\u{E0041}\u{E007F}')
+    end
+
+    it "escapes other invisible format characters, such as interlinear annotations" do
+      expect(described_class.new(entries: [entry(:base, 0, 1, "a\uFFF9b\u2061c\u206A")]).explain)
+        .to end_with('a\uFFF9b\u2061c\u206A')
     end
 
     it "keeps zero-width joiners and soft hyphens, which emoji and Indic scripts need" do
@@ -196,7 +205,7 @@ RSpec.describe PriceWaterfall::Result do
       changed[:entries][2] = changed[:entries][2].merge(delta: -10)
       expect { described_class.from_h(changed) }
         .to raise_error(PriceWaterfall::InvalidAmount,
-                        "entry :customer_tier delta -10 doesn't match after - before (-460)")
+                        "result.entries[2]: entry :customer_tier delta -10 doesn't match after - before (-460)")
     end
 
     it "names an entry with a missing key" do
@@ -227,6 +236,13 @@ RSpec.describe PriceWaterfall::Result do
     it "doesn't write out a Hash used as a key" do
       expect { described_class.from_h({ entries: [], { email: "a@b.c" } => 1 }) }
         .to raise_error(PriceWaterfall::InvalidAmount, "result: keys must be Strings or Symbols, got {1 key}")
+    end
+
+    it "names the entry with a bad value" do
+      changed = result.to_h
+      changed[:entries][3] = changed[:entries][3].merge(after: -1)
+      expect { described_class.from_h(changed) }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aresult\.entries\[3\]: entry after must be/)
     end
 
     it "names missing entries" do

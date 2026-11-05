@@ -26,7 +26,8 @@ module PriceWaterfall
     def initialize(step:, before:, after:, note:, delta: nil)
       raise InvalidAmount, "entry note must be a String, got #{Conditions::Reason.show(note)}" unless note.is_a?(String)
 
-      step = Result.utf8(StepName.check!(step, InvalidAmount, "entry step").name).to_sym
+      step = Result.utf8(step.to_s) if step.is_a?(Symbol) || step.is_a?(String)
+      step = StepName.check!(step, InvalidAmount, "entry step")
       super(step:, before: Steps::Cents.check!(before, "entry before"),
             after: Steps::Cents.check!(after, "entry after"), note: -Result.utf8(note))
       Entry.check_delta!(step, delta, after - before) unless delta.nil?

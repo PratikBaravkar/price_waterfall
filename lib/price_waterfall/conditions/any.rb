@@ -6,6 +6,8 @@ module PriceWaterfall
     class Any < Group
       # The first condition that holds settles an +any+.
       SETTLES_ON = true
+      # How the group is named in data and in errors.
+      KEY = "any"
 
       # @param item [Object]
       # @param ctx [Object]

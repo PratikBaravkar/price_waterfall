@@ -17,7 +17,8 @@ module PriceWaterfall
   #   @return [String, nil] the rule set's version (a date, git sha, database row id ...)
   Result = Data.define(:entries, :version) do
     # @param entries [Array<Entry>] in the order the steps ran; each starts where the previous one ended
-    # @param version [String, nil] the rule set's version
+    # @param version [String, nil] the rule set's version, kept in UTF-8 so {#to_h} can be written
+    #   as JSON
     # @raise [InvalidAmount] if +entries+ is not an Array of {Entry} whose prices follow on
     # @raise [ConfigurationError] if +version+ is neither a String nor +nil+
     def initialize(entries:, version: nil)
@@ -25,7 +26,7 @@ module PriceWaterfall
         raise ConfigurationError, "version must be a String or nil, got #{Conditions::Reason.show(version)}"
       end
 
-      super(entries: Result.chain!(entries), version: version && -version)
+      super(entries: Result.chain!(entries), version: version && -Result.utf8(version))
     end
 
     # Ruby 3.2's +Data#with+ skips +initialize+; build through +new+ so it is validated too.
@@ -107,7 +108,18 @@ module PriceWaterfall
         raise InvalidAmount, "result: entries must be an Array, got #{Conditions::Reason.show(entries)}"
       end
 
-      entries.each_with_index.map { |entry, index| Entry.from_h(entry, at: "result.entries[#{index}]") }
+      entries.each_with_index.map { |entry, index| Result.stored_entry(entry, "result.entries[#{index}]") }
+    end
+
+    # @api private
+    # @return [Entry] +entry+ read with {Entry.from_h}
+    # @raise [InvalidAmount] naming +at+, so a bad value in a long trace can be found
+    def self.stored_entry(entry, at)
+      Entry.from_h(entry, at:)
+    rescue InvalidAmount => e
+      raise if e.message.start_with?("#{at}:")
+
+      raise InvalidAmount, "#{at}: #{e.message}"
     end
 
     # @api private
@@ -128,8 +140,7 @@ module PriceWaterfall
     # @api private
     # @return [String] +text+ as UTF-8 (see {.utf8}), with backslashes doubled and the characters
     #   in {ESCAPED} written as escapes (+\\t+, +\\u202E+), so each step stays on one line and a
-    #   note can't reorder or colour a terminal or hide text. Zero-width joiners and soft hyphens
-    #   are kept, since emoji and Indic scripts need them.
+    #   note can't reorder or colour a terminal or hide text.
     def self.escape(text) = utf8(text).gsub(Result::ESCAPED) { |char| Result.escaped(char) }
 
     # @api private
@@ -176,11 +187,8 @@ module PriceWaterfall
   # Encodings whose bytes {Result.utf8} reads as UTF-8 rather than converting.
   Result::AS_BYTES = [Encoding::UTF_8, Encoding::BINARY].freeze
   # Characters {Result#explain} writes as escapes: backslashes, control characters, line and
-  # paragraph separators, the bidirectional controls that could reorder a line (U+061C,
-  # U+200E-200F, U+202A-202E, U+2066-2069), zero-width characters that make two names look the
-  # same (U+200B, U+2060, U+FEFF) and tag characters that can hide text (U+E0000-E007F).
-  Result::ESCAPED = /
-    [\\[:cntrl:]\p{Zl}\p{Zp}\u061C\u200B\u200E\u200F\u202A-\u202E]
-    | [\u2060\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]
-  /x
+  # paragraph separators, and every invisible format character (bidirectional controls,
+  # zero-width spaces, tag characters ...) except the three that text needs: the zero-width
+  # joiner and non-joiner (emoji, Indic scripts) and the soft hyphen.
+  Result::ESCAPED = /[\\[:cntrl:]\p{Cf}\p{Zl}\p{Zp}&&[^\u00AD\u200C\u200D]]/
 end

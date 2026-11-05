@@ -316,10 +316,11 @@ rounding           4140  half_up to 5
   JSON. Any
   problem with a stored row raises `InvalidAmount`.
 - **`explain` is safe to print.** Notes and names are written as UTF-8 whatever their encoding, and
-  control characters, line separators, text-direction controls, zero-width spaces and hidden tag
-  characters are escaped (`\n`, `\t`, `\e`, `\u202E`, `\u200B`, `\u{E0041}`), as are backslashes, so each
-  step stays on one line and a note can't colour, reorder or hide text in a terminal or log. The
-  joiners that emoji and Indic scripts need are kept; flags built from tag characters (🏴 for
+  control characters, line separators and invisible format characters (text-direction controls,
+  zero-width spaces, hidden tag characters) are escaped (`\n`, `\t`, `\e`, `\u202E`, `\u200B`,
+  `\u{E0041}`), as are backslashes, so each step stays on one line and a note can't colour,
+  reorder or hide text in a terminal or log. The zero-width joiner and non-joiner (needed by emoji
+  and Indic scripts) and the soft hyphen are kept; flags built from tag characters (🏴 for
   Scotland) show their tags as escapes.
 - **Entries must follow on**: each starts at the price the previous one ended at, so a trace can't
   be stitched together wrongly. Results and entries are frozen and compare by value.

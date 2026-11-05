@@ -99,15 +99,16 @@
   (each list entry on its own, so the count of the rest always shows), nested lists are written
   as `[...]`, Hashes show only their size, objects other than simple values show only their class
   (`#<User>`), and anything that can't be written safely is `#<unprintable>`. `explain` escapes
-  control characters, bidirectional controls, line separators, zero-width spaces and tag
-  characters (`\u{E0041}`), and doubles backslashes, in notes and names, keeping zero-width
-  joiners for emoji and Indic scripts. It converts both to
+  control characters, line separators and every invisible format character (bidirectional
+  controls, zero-width spaces, tag characters such as `\u{E0041}`) except the zero-width joiner,
+  non-joiner and soft hyphen, and doubles backslashes, in notes and names. It converts both to
   UTF-8 first, so mixed encodings, or one Ruby can't convert, can't make it raise.
 - `Entry.new` accepts the `delta` that `to_h` writes and checks it; `Entry.from_h` and
-  `Result.from_h` read stored results back (Symbol or String keys), keeping step names and notes in UTF-8 so `to_h` can
+  `Result.from_h` read stored results back (Symbol or String keys), keeping step names, notes and `version` in UTF-8 so `to_h` can
   always be written as JSON, and checking `cents` and each `delta` (Integers)
   against the entries. Every problem with a stored row, including a bad `version`, raises
-  `InvalidAmount`. Error messages shorten the values they show, as notes do, including key errors. A missing value or
+  `InvalidAmount` naming the entry (`result.entries[3]: ...`). Errors about results, entries,
+  step names, prices and data keys shorten the values they show, as notes do. A missing value or
   argument of a registered operator, or a missing bound of `between`, is named
   (`ctx.lo is missing`). `Group#conditions` and `Negation#condition` return the conditions as given.
 - Step names (in steps and entries) must be in a valid, ASCII-compatible encoding and must not
