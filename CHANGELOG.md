@@ -125,3 +125,10 @@
   minimums, numbers in data conditions) may have at most 1000 digits, and a power of ten of at
   most 1000 either way; a bigger one is rejected with `InvalidAmount` before it is converted, so
   a huge value in request data (`BigDecimal("1e100000000")`) can't hold up pricing.
+- `PriceWaterfall.define` and `PriceWaterfall::Pipeline`: a DSL with one method per step type
+  (`base`, `override`, `percent`, `surcharge`, `amount`, `tiered`, `step`, `rounding`), `if:` /
+  `unless:` for conditions, and shared `sources:`, `operators:` and `clock:` for every step. A
+  block with an argument keeps the caller's `self`. The pipeline is checked when defined (a base
+  first and only there, unique step names, the unnamed `:rounding` step last), frozen, and
+  `call(item, ctx)` returns a `Result` with its `version`. `Pipeline.new(steps, version:)` builds
+  one from steps directly.

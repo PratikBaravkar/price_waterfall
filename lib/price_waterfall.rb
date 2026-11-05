@@ -43,10 +43,36 @@ require_relative "price_waterfall/steps/tiered"
 require_relative "price_waterfall/steps/round"
 require_relative "price_waterfall/entry"
 require_relative "price_waterfall/result"
+require_relative "price_waterfall/pipeline"
+require_relative "price_waterfall/builder"
 
 # Layered, explainable price calculation in integer cents.
 #
 # Pure Ruby with no runtime dependencies. Every result carries the final price and a
 # step-by-step trace of how it was reached.
 module PriceWaterfall
+  # Defines a pipeline with the {Builder} DSL.
+  #
+  # @param version [String, nil] the rule set's version, copied into every {Result}
+  # @param sources [Hash{Symbol, String => #call}] value sources that data inputs may name
+  # @param operators [Hash{Symbol, String => #call}] operators that data conditions may name
+  # @param clock [#call, nil] clock for time-limited steps; defaults to +Time.now+
+  # @yieldparam builder [Builder] when the block takes an argument; otherwise the block runs
+  #   with the builder as +self+
+  # @return [Pipeline] frozen
+  # @raise [ConfigurationError] if a step or the pipeline is invalid, or no block is given
+  # @example
+  #   pricing = PriceWaterfall.define do
+  #     base { |item, _ctx| item[:list_price_cents] }
+  #     percent :promo, 10, unless: { item: "net_price", eq: true }
+  #     rounding :half_up, to: 5
+  #   end
+  #   pricing.call({ list_price_cents: 4599 }).cents  # => 4140
+  def self.define(version: nil, sources: {}, operators: {}, clock: nil, &block)
+    raise ConfigurationError, "define needs a block of steps" unless block
+
+    builder = Builder.new(sources:, operators:, clock:)
+    block.arity == 1 ? yield(builder) : builder.instance_eval(&block)
+    Pipeline.new(builder.steps, version:)
+  end
 end
