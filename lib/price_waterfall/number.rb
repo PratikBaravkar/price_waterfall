@@ -12,8 +12,8 @@ module PriceWaterfall
     # Most digits {format} writes out; a bigger number is written approximately, so a huge value
     # in request data can't make a note slow, and a long one isn't cut short in a note.
     MAX_DIGITS = 36
-    # {MAX_DIGITS} in bits, the limit for a numerator or denominator.
-    MAX_BITS = (MAX_DIGITS * Math.log2(10)).floor
+    # Smallest numerator or denominator that has more than {MAX_DIGITS} digits.
+    TOO_LONG = 10**MAX_DIGITS
 
     module_function
 
@@ -67,7 +67,8 @@ module PriceWaterfall
     def decimal_places(number, max) = (0..max).find { |n| (number * (10**n)).denominator == 1 }
 
     # @api private
-    def huge?(number) = [number.numerator.bit_length, number.denominator.bit_length].max > MAX_BITS
+    # Comparing with {TOO_LONG} looks at sizes first, so it is quick however big +number+ is.
+    def huge?(number) = number.numerator >= TOO_LONG || number.denominator >= TOO_LONG
 
     # @api private
     # Works from the sizes alone, so it is quick however big +number+ is.

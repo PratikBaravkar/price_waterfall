@@ -82,9 +82,7 @@ module PriceWaterfall
       # @return [Array<#call>] the missing entries of a list operand (+between: [{ ctx: "lo" }, 10]+),
       #   named so the item isn't blamed for them
       def missing_entries(resolver, operand)
-        return [] unless resolver.is_a?(Values::List) && operand.is_a?(Array)
-
-        gaps(*resolver.entries.zip(operand))
+        resolver.is_a?(Values::List) && operand.is_a?(Array) ? gaps(*resolver.entries.zip(operand)) : []
       end
 
       # @api private
@@ -196,14 +194,16 @@ module PriceWaterfall
 
       # @api private
       # A long String is cut before +inspect+, so a huge one isn't written out first, and keeps
-      # its closing quote even when +inspect+ adds escapes for quotes or backslashes.
+      # its closing quote even when +inspect+ adds escapes for quotes or backslashes. The cut part
+      # is converted to UTF-8 (see {Result.utf8}), so a String in any encoding can be cut.
       def string(value)
         text = value.inspect if value.length <= MAX_LENGTH
         return text if text && text.length <= MAX_LENGTH
 
-        length = [value.length, MAX_LENGTH - 5].min
-        length -= 1 while length.positive? && "#{value[0, length]}...".inspect.length > MAX_LENGTH
-        "#{value[0, length]}...".inspect
+        head = Result.utf8(value[0, MAX_LENGTH])
+        length = [head.length, MAX_LENGTH - 5].min
+        length -= 1 while length.positive? && "#{head[0, length]}...".inspect.length > MAX_LENGTH
+        "#{head[0, length]}...".inspect
       end
 
       # @api private

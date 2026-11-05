@@ -47,6 +47,11 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
          BigDecimal("-1e-1000000"), -(10**300_000), 10**50, BigDecimal("1#{"0" * 50}")]
       end
 
+      it "is approximated from 37 digits, so every number of 36 digits is written out" do
+        expect([described_class.show((10**36) - 1), described_class.show(10**36)])
+          .to eq(["9" * 36, "~1.0e+36"])
+      end
+
       it "is written approximately, the same way whatever its type, signed inside the tilde" do
         expect(huge.map { |value| described_class.show(value) })
           .to eq(["~1e1000000", "~1e100000", "~1e-100000", "~4.2857142857142854e+99",
@@ -212,6 +217,10 @@ RSpec.describe PriceWaterfall::Conditions::Reason do
 
     it "joins reasons with and, counting the rest" do
       expect(described_class.join(%w[a b c d e])).to eq("a and b and c and 2 more")
+    end
+
+    it "cuts a long String in an encoding that isn't ASCII-compatible" do
+      expect(described_class.show(("x" * 60).encode("UTF-16LE"))).to eq(%("#{"x" * 35}..."))
     end
 
     it "keeps the closing quote of a cut String full of quotes" do
