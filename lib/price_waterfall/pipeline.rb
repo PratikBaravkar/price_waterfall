@@ -71,14 +71,8 @@ module PriceWaterfall
 
     # @api private
     def self.check_names!(steps)
-      seen = {}
-      steps.each do |step|
-        if seen[step.name]
-          raise ConfigurationError.new("#{step.name.inspect}: step names must be unique", step: step.name)
-        end
-
-        seen[step.name] = true
-      end
+      repeated, = steps.map(&:name).tally.find { |_, count| count > 1 }
+      raise ConfigurationError.new("#{repeated.inspect}: step names must be unique", step: repeated) if repeated
     end
 
     # @api private

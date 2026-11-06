@@ -35,7 +35,7 @@ module PriceWaterfall
 
         problem = if values.empty? then "needs a value or a block#{braces_hint(method, name, options)}"
                   elsif block then "takes a value or a block, not both"
-                  else "takes one value, got #{values.size}"
+                  else "takes one value, got #{values.size}#{name_hint(method, values)}"
                   end
         raise ConfigurationError.new("step #{name.inspect}: #{problem}", step: name)
       end
@@ -51,6 +51,13 @@ module PriceWaterfall
                   else "#{method} #{name.inspect}, { #{entry} }"
                   end
         "; write the value description in braces, such as #{example}"
+      end
+
+      # +base "msrp", 4599+: only a Symbol is taken as a name, since a String could be a value.
+      def name_hint(method, values)
+        return "" unless method.to_s == "base" && values.first.is_a?(String)
+
+        "; a name given first must be a Symbol (base :msrp, ...)"
       end
 
       def no_block!(method, name, block)

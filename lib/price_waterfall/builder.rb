@@ -23,6 +23,11 @@ module PriceWaterfall
     }.freeze
     # Options every step takes, in the DSL's spelling and the steps' own.
     STEP_OPTIONS = %i[if unless condition skip_if starts_at ends_at clock sources operators].freeze
+    # Said of a lambda given to {PriceWaterfall.define} that can't take exactly one argument.
+    LAMBDA_PROBLEM = "define's lambda must take one argument, the builder"
+    # Step settings for which +nil+ means not set, so the shared one is kept: settings passed along
+    # (+clock: opts[:clock]+) can be +nil+.
+    UNSET_IF_NIL = %i[clock sources operators].freeze
     # Settings a step's own Hash is added to, rather than replacing the shared one.
     MERGED = %i[sources operators].freeze
 
@@ -38,18 +43,31 @@ module PriceWaterfall
     end
 
     # @api private
-    # Checks {PriceWaterfall.define}'s block, which gets the builder as its one argument or as +self+.
-    # @raise [ConfigurationError] if there is no block, it has a required keyword, or it is a lambda
-    #   that can't take one argument
+    # Checks {PriceWaterfall.define}'s block. A block with no parameters runs with the builder as
+    # +self+; any other gets the builder as its first argument, so it must take one positionally.
+    # @raise [ConfigurationError] if there is no block, it has parameters but none positional, it
+    #   has a required keyword, or it is a lambda that can't take exactly one argument
     def self.check_block!(block)
       raise ConfigurationError, "define needs a block of steps" unless block
-      if block.parameters.any? { |type, _| type == :keyreq }
-        raise ConfigurationError, "define's block can't have required keywords; it gets the builder as its one argument"
-      end
-      return unless block.lambda? && ![1, -1, -2].include?(block.arity)
 
-      raise ConfigurationError, "define's lambda must take one argument, the builder"
+      problem = block_problem(block.parameters.map(&:first), block.lambda?)
+      raise ConfigurationError, problem if problem
     end
+
+    # @api private
+    # @param types [Array<Symbol>] the block's parameter types, as +Proc#parameters+ gives them
+    # @param lambda [Boolean]
+    # @return [String, nil] what is wrong with the block, or +nil+ when it is fine
+    def self.block_problem(types, lambda)
+      return LAMBDA_PROBLEM if lambda && (types.empty? || types.count(:req) > 1)
+      return if types.empty?
+      if types.include?(:keyreq)
+        return "define's block can't have required keywords; it gets the builder as its one argument"
+      end
+
+      "define's block must take the builder as its first parameter" unless types.intersect?(%i[req opt rest])
+    end
+    private_class_method :block_problem
 
     # @return [Array<Steps::Step>] the steps added so far, in order
     def steps = @steps.dup
@@ -141,19 +159,14 @@ module PriceWaterfall
       step
     end
 
-    # The shared settings, then the step's own. A step's own +clock: nil+ means not set, so it keeps
-    # the shared clock, as settings passed along (+clock: opts[:clock]+) can be +nil+.
-    def step_options(name, options)
-      own = own_options(name, options)
-      own.delete(:clock) if own[:clock].nil?
-      { **@shared, clock: @clock, **own }
-    end
+    # The shared settings, then the step's own.
+    def step_options(name, options) = { **@shared, clock: @clock, **own_options(name, options) }
 
-    # The step's own options, with +if:+ / +unless:+ renamed and its +sources:+ / +operators:+
-    # added to the shared ones.
+    # The step's own options, with +if:+ / +unless:+ renamed, {UNSET_IF_NIL} settings that are +nil+
+    # left out, and its +sources:+ / +operators:+ added to the shared ones.
     def own_options(name, options)
       check_options!(name, options)
-      options = options.transform_keys(RENAMED)
+      options = options.transform_keys(RENAMED).reject { |key, value| value.nil? && UNSET_IF_NIL.include?(key) }
       MERGED.each do |key|
         options[key] = merge(@shared[key], options[key]) if options[key].is_a?(Hash)
       end
