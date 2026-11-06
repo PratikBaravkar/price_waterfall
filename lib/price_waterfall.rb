@@ -59,11 +59,12 @@ module PriceWaterfall
   # @param operators [Hash{Symbol, String => #call}] operators that data conditions may name
   # @param clock [#call, nil] clock for time-limited steps; defaults to +Time.now+
   # @yieldparam builder [Builder] when the block takes any parameters (+|p|+, +|*a|+), keeping the
-  #   caller's +self+; a block with none runs with the builder as +self+
+  #   caller's +self+; a block with none runs with the builder as +self+. A block with parameters
+  #   must take the builder positionally.
   # @return [Pipeline] frozen
   # @raise [ConfigurationError] if a step, a shared setting or the pipeline is invalid, no block
-  #   is given, the block has a required keyword, or a lambda is given that can't take the builder
-  #   as its one argument
+  #   is given, the block has parameters but can't take the builder as its first, or a lambda is
+  #   given that can't take the builder as its one argument
   # @example
   #   pricing = PriceWaterfall.define do
   #     base { |item, _ctx| item[:list_price_cents] }
@@ -74,7 +75,7 @@ module PriceWaterfall
   def self.define(version: nil, sources: {}, operators: {}, clock: nil, &block)
     Builder.check_block!(block)
     builder = Builder.new(sources:, operators:, clock:)
-    block.arity.zero? ? builder.instance_eval(&block) : yield(builder)
+    block.parameters.empty? ? builder.instance_eval(&block) : yield(builder)
     Pipeline.new(builder.steps, version:)
   end
 end

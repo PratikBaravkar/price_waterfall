@@ -137,6 +137,13 @@ RSpec.describe "PriceWaterfall.define" do # rubocop:disable RSpec/DescribeClass
       end
     end
 
+    it "keeps the shared sources and operators when a step's own are nil" do
+      shared = { sources: { list: ->(_item, _ctx) { 700 } }, operators: { yes: ->(_value, _arg) { true } } }
+      unset = { sources: nil, operators: nil, if: { ctx: "x", op: "yes" } }
+      pricing = PriceWaterfall.define(**shared) { base({ source: "list" }, sources: nil) && percent(:p, 10, **unset) }
+      expect(pricing.call({}).cents).to eq(630)
+    end
+
     it "keeps the shared clock when a step's own clock: is nil" do
       pricing = PriceWaterfall.define(clock: -> { Time.utc(2020, 1, 1) }) do
         base 100
@@ -207,6 +214,12 @@ RSpec.describe "PriceWaterfall.define" do # rubocop:disable RSpec/DescribeClass
     it "rejects a base without its value" do
       expect { PriceWaterfall.define { base } }
         .to raise_error(PriceWaterfall::ConfigurationError, "step :base: needs a value or a block")
+    end
+
+    it "says a base name given first must be a Symbol" do
+      expect { PriceWaterfall.define { base "msrp", 4599 } }
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        "step :base: takes one value, got 2; a name given first must be a Symbol (base :msrp, ...)")
     end
 
     it "rejects more than one value" do
@@ -327,6 +340,14 @@ RSpec.describe "PriceWaterfall.define" do # rubocop:disable RSpec/DescribeClass
       [-> {}, ->(_p, _q) {}].each do |block|
         expect { PriceWaterfall.define(&block) }
           .to raise_error(PriceWaterfall::ConfigurationError, "define's lambda must take one argument, the builder")
+      end
+    end
+
+    it "rejects a block whose parameters can't take the builder positionally" do
+      [proc { |k: 1| }, proc { |**o| }, proc { |&b| }, ->(**o) {}, ->(k: 1) {}].each do |block|
+        expect { PriceWaterfall.define(&block) }
+          .to raise_error(PriceWaterfall::ConfigurationError,
+                          "define's block must take the builder as its first parameter")
       end
     end
 

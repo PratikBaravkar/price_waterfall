@@ -315,7 +315,8 @@ pricing.names  # => [:base, :contract, :customer_tier, :loyalty, :volume, :min_m
 - **Shared settings**: `define(sources:, operators:, clock:)` passes them to every step, so data
   inputs and conditions can name your sources and operators. A step's own `sources:` or
   `operators:` are added to the shared ones, replacing any with the same name; a step's own
-  `clock:` replaces the shared clock, and `clock: nil` keeps it.
+  `clock:` replaces the shared clock. A step's own `clock:`, `sources:` or `operators:` set to
+  `nil` keeps the shared one, so settings passed along (`clock: opts[:clock]`) can be `nil`.
 - **A block with a parameter keeps your `self`**, so your own methods and instance variables work
   inside it:
 
