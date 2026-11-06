@@ -44,6 +44,7 @@ require_relative "price_waterfall/steps/round"
 require_relative "price_waterfall/entry"
 require_relative "price_waterfall/result"
 require_relative "price_waterfall/pipeline"
+require_relative "price_waterfall/builder/arguments"
 require_relative "price_waterfall/builder"
 
 # Layered, explainable price calculation in integer cents.
@@ -71,7 +72,7 @@ module PriceWaterfall
   #   pricing.call({ list_price_cents: 4599 }).cents  # => 4140
   def self.define(version: nil, sources: {}, operators: {}, clock: nil, &block)
     raise ConfigurationError, "define needs a block of steps" unless block
-    if block.lambda? && ![1, -1, -2].include?(block.arity)
+    if block.lambda? && (![1, -1, -2].include?(block.arity) || block.parameters.any? { |type, _| type == :keyreq })
       raise ConfigurationError, "define's lambda must take one argument, the builder"
     end
 

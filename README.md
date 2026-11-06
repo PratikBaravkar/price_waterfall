@@ -314,7 +314,8 @@ pricing.names  # => [:base, :contract, :customer_tier, :loyalty, :volume, :min_m
   step to a [time window](#time-windows).
 - **Shared settings**: `define(sources:, operators:, clock:)` passes them to every step, so data
   inputs and conditions can name your sources and operators. A step's own `sources:` or
-  `operators:` are added to the shared ones, replacing any with the same name.
+  `operators:` are added to the shared ones, replacing any with the same name; a step's own
+  `clock:` replaces the shared clock, and `clock: nil` keeps it.
 - **A block with a parameter keeps your `self`**, so your own methods and instance variables work
   inside it:
 

@@ -13,14 +13,16 @@ module PriceWaterfall
   # Inside a block with no parameters, +self+ is the builder; give the block a parameter
   # (+define do |p|+, or any other) to keep the caller's +self+, its methods and instance variables.
   class Builder
+    include Arguments
+
     # Step options the DSL renames, so it reads like Ruby's own +if+ / +unless+.
     RENAMED = { if: :condition, unless: :skip_if }.freeze
     # The steps driven by one value, given as an argument or a block, by DSL method.
     VALUE_STEPS = {
       override: Steps::Override, percent: Steps::Percent, surcharge: Steps::Surcharge, amount: Steps::Amount
     }.freeze
-    # Said when +tiered+ gets keywords that aren't Symbols: tiers written without braces.
-    TIERS_HINT = "write the tiers in braces, such as tiered :volume, { 10 => 5 }, quantity: ..."
+    # Options every step takes, in the DSL's spelling and the steps' own.
+    STEP_OPTIONS = %i[if unless condition skip_if starts_at ends_at clock sources operators].freeze
     # Settings a step's own Hash is added to, rather than replacing the shared one.
     MERGED = %i[sources operators].freeze
 
@@ -56,7 +58,7 @@ module PriceWaterfall
       args = base_args(args, name)
       name = step_name!("base", args)
       input = one_input("base", name, args.drop(1), block, options)
-      add(Steps::Base.new(name, input, sources: @shared[:sources], **own_options("base", name, options)))
+      add(Steps::Base.new(name, input, sources: @shared[:sources], **own_options(name, options)))
     end
 
     # @!method override(name, input = nil, **options, &block)
@@ -75,16 +77,21 @@ module PriceWaterfall
       define_method(method) do |*args, **options, &block|
         name = step_name!(method, args)
         input = one_input(method, name, args.drop(1), block, options)
-        add(klass.new(name, input, **step_options(method, name, options)))
+        add(klass.new(name, input, **step_options(name, options)))
       end
     end
 
     # Percentage discount picked by quantity; see {Steps::Tiered}. Write the tiers in braces
     # (+tiered :volume, { 10 => 5 }, quantity: ...+), or Ruby reads them as keywords.
     # @return [Steps::Tiered]
-    def tiered(*args, **options)
+    def tiered(*args, **options, &block)
       name = step_name!("tiered", args)
-      add(Steps::Tiered.new(name, *args.drop(1), **step_options("tiered", name, options)))
+      no_block!("tiered", name, block)
+      if args.size == 1 && !(options.keys - STEP_OPTIONS - [:quantity]).empty?
+        raise ConfigurationError.new("step #{name.inspect}: needs its tiers; #{TIERS_HINT}", step: name)
+      end
+
+      add(Steps::Tiered.new(name, *args.drop(1), **step_options(name, options)))
     end
 
     # Custom step: the callable or block gets +(cents, item, ctx)+ and returns +[new_cents, note]+;
@@ -92,7 +99,7 @@ module PriceWaterfall
     # @return [Steps::Custom]
     def step(*args, **options, &)
       name = step_name!("step", args)
-      add(Steps::Custom.new(name, *args.drop(1), **step_options("step", name, options), &))
+      add(Steps::Custom.new(name, *args.drop(1), **step_options(name, options), &))
     end
 
     # Rounds to a multiple of +to:+ cents; see {Steps::Round}. Named +:rounding+, which must be the
@@ -102,13 +109,15 @@ module PriceWaterfall
     #   @param mode [Symbol, String, nil] one of {Rounding::MODES}; +nil+ means +:half_up+
     #   @param name [Symbol, String]
     # @return [Steps::Round]
-    def rounding(*modes, name: :rounding, **options)
+    def rounding(*modes, name: :rounding, **options, &block)
       name = step_name!("rounding", [name])
-      if modes.size > 1
-        raise ConfigurationError.new("step #{name.inspect}: takes one rounding mode, got #{modes.size}", step: name)
-      end
+      no_block!("rounding", name, block)
+      problem = if modes.size > 1 then "takes one rounding mode, got #{modes.size}"
+                elsif modes.any? && options.key?(:mode) then "give the mode once, as rounding :floor or mode: :floor"
+                end
+      raise ConfigurationError.new("step #{name.inspect}: #{problem}", step: name) if problem
 
-      add(Steps::Round.new(name, mode: modes.first, **step_options("rounding", name, options)))
+      add(Steps::Round.new(name, mode: modes.first, **step_options(name, options)))
     end
 
     private
@@ -118,72 +127,23 @@ module PriceWaterfall
       step
     end
 
-    # +base+'s arguments with the name first, whether it came first or as +name:+.
-    def base_args(args, name)
-      return [name || :base, *args] unless args.first.is_a?(Symbol)
-      return args unless name
-
-      raise ConfigurationError.new("step #{args.first.inspect}: give the name once, as base #{args.first.inspect} " \
-                                   "or name: #{args.first.inspect}", step: args.first)
+    # The shared settings, then the step's own. A step's own +clock: nil+ means not set, so it keeps
+    # the shared clock, as settings passed along (+clock: opts[:clock]+) can be +nil+.
+    def step_options(name, options)
+      own = own_options(name, options)
+      own.delete(:clock) if own[:clock].nil?
+      { **@shared, clock: @clock, **own }
     end
-
-    # The name, checked here so every message can show it.
-    def step_name!(method, args)
-      raise ConfigurationError, "#{method} needs a step name first" if args.empty?
-
-      StepName.check!(args.first, ConfigurationError, "step name")
-    end
-
-    def one_input(method, name, values, block, options)
-      return block if values.empty? && block
-      return values.first if values.size == 1 && block.nil?
-
-      problem = if values.empty? then "needs a value or a block#{braces_hint(method, name, options)}"
-                elsif block then "takes a value or a block, not both"
-                else "takes one value, got #{values.size}"
-                end
-      raise ConfigurationError.new("step #{name.inspect}: #{problem}", step: name)
-    end
-
-    # A value description written without braces arrives as keywords (+percent :p, ctx: "pct"+).
-    def braces_hint(method, name, options)
-      key = Resolver::VALUE_KEYS.find { |value_key| options.key?(value_key) }
-      return "" unless key
-
-      example = method.to_s == "base" ? "base({ #{key}: ... })" : "#{method} #{name.inspect}, { #{key}: ... }"
-      "; write the value description in braces, such as #{example}"
-    end
-
-    # The shared settings, then the step's own.
-    def step_options(method, name, options) = { **@shared, clock: @clock, **own_options(method, name, options) }
 
     # The step's own options, with +if:+ / +unless:+ renamed and its +sources:+ / +operators:+
     # added to the shared ones.
-    def own_options(method, name, options)
-      check_options!(method, name, options)
+    def own_options(name, options)
+      check_options!(name, options)
       options = options.transform_keys(RENAMED)
       MERGED.each do |key|
         options[key] = merge(@shared[key], options[key]) if options[key].is_a?(Hash)
       end
       options
-    end
-
-    def check_options!(method, name, options)
-      problem = options_problem(method, options)
-      raise ConfigurationError.new("step #{name.inspect}: #{problem}", step: name) if problem
-    end
-
-    def options_problem(method, options)
-      loose = options.keys.grep_v(Symbol)
-      unless loose.empty?
-        return "#{loose.map { |key| Conditions::Reason.show(key) }.join(", ")} can't be an option name; " \
-               "#{method == "tiered" ? TIERS_HINT : "option names are Symbols, and a Hash argument needs braces"}"
-      end
-
-      RENAMED.each do |dsl, keyword|
-        return "use #{dsl}: or #{keyword}:, not both" if options.key?(dsl) && options.key?(keyword)
-      end
-      nil
     end
 
     # +own+ wins, including over the same name written as a String instead of a Symbol.
