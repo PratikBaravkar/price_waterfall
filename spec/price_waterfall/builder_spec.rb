@@ -137,6 +137,22 @@ RSpec.describe "PriceWaterfall.define" do # rubocop:disable RSpec/DescribeClass
       end
     end
 
+    it "keeps the shared clock when a step's own clock: is nil" do
+      pricing = PriceWaterfall.define(clock: -> { Time.utc(2020, 1, 1) }) do
+        base 100
+        percent :p, 10, starts_at: "2026-01-01T00:00:00Z", clock: nil
+      end
+      expect(pricing.call({}).cents).to eq(100)
+    end
+
+    it "lets a step's own clock replace the shared one" do
+      pricing = PriceWaterfall.define(clock: -> { Time.utc(2020, 1, 1) }) do
+        base 100
+        percent :p, 10, starts_at: "2026-01-01T00:00:00Z", clock: -> { Time.utc(2026, 6, 1) }
+      end
+      expect(pricing.call({}).cents).to eq(90)
+    end
+
     it "gives every time-limited step the clock, but not the base" do
       pricing = PriceWaterfall.define(clock: -> { Time.utc(2026, 12, 1) }) do
         base 1000
@@ -230,11 +246,17 @@ RSpec.describe "PriceWaterfall.define" do # rubocop:disable RSpec/DescribeClass
     it "explains tiers written without braces" do
       expect { PriceWaterfall.define { base(1) && tiered(:volume, 10 => 5, quantity: 12) } }
         .to raise_error(PriceWaterfall::ConfigurationError,
-                        "step :volume: 10 can't be an option name; write the tiers in braces, " \
+                        "step :volume: needs its tiers; write the tiers in braces, " \
                         "such as tiered :volume, { 10 => 5 }, quantity: ...")
     end
 
-    it "says option names are Symbols for other steps" do
+    it "explains tiers with Symbol keys written without braces" do
+      expect { PriceWaterfall.define { base(1) && tiered(:volume, "10": 5, quantity: 12) } }
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        /\Astep :volume: needs its tiers; write the tiers in braces/)
+    end
+
+    it "says option names are Symbols" do
       expect { PriceWaterfall.define { base(1) && percent(:p, 5, "if" => true) } }
         .to raise_error(PriceWaterfall::ConfigurationError, 'step :p: "if" can\'t be an option name; option names ' \
                                                             "are Symbols, and a Hash argument needs braces")
@@ -244,6 +266,16 @@ RSpec.describe "PriceWaterfall.define" do # rubocop:disable RSpec/DescribeClass
       expect { PriceWaterfall.define { base(1) && percent(:p, ctx: "pct") } }
         .to raise_error(PriceWaterfall::ConfigurationError, "step :p: needs a value or a block; write the value " \
                                                             "description in braces, such as percent :p, { ctx: ... }")
+    end
+
+    it "explains a value description with String keys written without braces" do
+      expect { PriceWaterfall.define { base(1) && percent(:p, "ctx" => "pct") } }
+        .to raise_error(PriceWaterfall::ConfigurationError, /such as percent :p, \{ "ctx" => \.\.\. \}\z/)
+    end
+
+    it "keeps the base's name in its braces hint" do
+      expect { PriceWaterfall.define { base :msrp, source: "price" } }
+        .to raise_error(PriceWaterfall::ConfigurationError, /such as base :msrp, \{ source: \.\.\. \}\z/)
     end
 
     it "explains a base value description written without braces" do
@@ -258,6 +290,24 @@ RSpec.describe "PriceWaterfall.define" do # rubocop:disable RSpec/DescribeClass
           .and(having_attributes(message: /\Astep :s: wrong number of arguments/, step: :s)))
     end
 
+    it "rejects a rounding mode given twice" do
+      expect { PriceWaterfall.define { base(1) && rounding(:ceil, mode: :floor, to: 10) } }
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        "step :rounding: give the mode once, as rounding :floor or mode: :floor")
+    end
+
+    it "takes the rounding mode as mode:" do
+      expect(PriceWaterfall.define { base(105) && rounding(mode: :floor, to: 10) }.call({}).cents).to eq(100)
+    end
+
+    it "rejects a block given to tiered or rounding" do
+      expect([-> { tiered(:v, { 1 => 50 }, quantity: 2) { 1 } }, -> { rounding(:floor) { 1 } }].map do |call|
+        PriceWaterfall.define { base(1) && instance_exec(&call) }
+      rescue PriceWaterfall::ConfigurationError => e
+        e.message
+      end).to eq(["step :v: tiered doesn't take a block", "step :rounding: rounding doesn't take a block"])
+    end
+
     it "rejects more than one rounding mode" do
       expect { PriceWaterfall.define { base(1) && rounding(:floor, :ceil) } }
         .to raise_error(PriceWaterfall::ConfigurationError, "step :rounding: takes one rounding mode, got 2")
@@ -270,6 +320,13 @@ RSpec.describe "PriceWaterfall.define" do # rubocop:disable RSpec/DescribeClass
 
     it "rejects a lambda that can't take the builder as its one argument" do
       [-> {}, ->(_p, _q) {}].each do |block|
+        expect { PriceWaterfall.define(&block) }
+          .to raise_error(PriceWaterfall::ConfigurationError, "define's lambda must take one argument, the builder")
+      end
+    end
+
+    it "rejects a lambda with a required keyword" do
+      [->(k:) {}, ->(*_a, k:) {}].each do |block|
         expect { PriceWaterfall.define(&block) }
           .to raise_error(PriceWaterfall::ConfigurationError, "define's lambda must take one argument, the builder")
       end

@@ -24,8 +24,9 @@ RSpec.describe PriceWaterfall::Steps::Base do
       .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :base: base can't take clock:, operators:;/)
   end
 
-  it "accepts empty operators:, the default for every other step" do
-    expect(described_class.new(:base, 4599, operators: {}).call(0, {}, {})).to eq([4599, "base"])
+  it "rejects even empty operators:, which it would never use" do
+    expect { described_class.new(:base, 4599, operators: {}) }
+      .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :base: base can't take operators:;/)
   end
 
   it "accepts nil for the settings it doesn't use" do

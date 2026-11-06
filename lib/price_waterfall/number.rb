@@ -13,11 +13,11 @@ module PriceWaterfall
     # in request data can't make a note slow, and a long one isn't cut short in a note.
     MAX_DIGITS = 36
     # Most digits {parse} accepts in a BigDecimal or a numeric String, counted as the number is
-    # written out in decimal: +1e999+ and +0.001+ have 1000 and 3, while signs, spaces and the
-    # decimal point don't count. Converting a longer one exactly takes time that grows with its
-    # size (a BigDecimal of +1e100000000+ takes over half a minute), and these values can come
-    # from request data at pricing time, so they are rejected first. No price, percentage or
-    # quantity needs more.
+    # written out in decimal: +1e999+ and +12.5+ have 1000 and 3. Signs, spaces and the decimal
+    # point don't count; a String's leading zeros do (+"0.001"+ has 4). Converting a longer one
+    # exactly takes time that grows with its size (a BigDecimal of +1e100000000+ takes over half a
+    # minute), and these values can come from request data at pricing time, so they are rejected
+    # first. No price, percentage or quantity needs more.
     MAX_PARSED_DIGITS = 1_000
     # Smallest numerator or denominator that has more than {MAX_DIGITS} digits.
     TOO_LONG = 10**MAX_DIGITS
