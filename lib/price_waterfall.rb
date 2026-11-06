@@ -57,8 +57,8 @@ module PriceWaterfall
   # @param sources [Hash{Symbol, String => #call}] value sources that data inputs may name
   # @param operators [Hash{Symbol, String => #call}] operators that data conditions may name
   # @param clock [#call, nil] clock for time-limited steps; defaults to +Time.now+
-  # @yieldparam builder [Builder] when the block takes an argument; otherwise the block runs
-  #   with the builder as +self+
+  # @yieldparam builder [Builder] when the block takes any parameters (+|p|+, +|*a|+), keeping the
+  #   caller's +self+; a block with none runs with the builder as +self+
   # @return [Pipeline] frozen
   # @raise [ConfigurationError] if a step, a shared setting or the pipeline is invalid, no block
   #   is given, or a lambda is given that can't take the builder as its one argument
@@ -76,7 +76,7 @@ module PriceWaterfall
     end
 
     builder = Builder.new(sources:, operators:, clock:)
-    block.arity == 1 ? yield(builder) : builder.instance_eval(&block)
+    block.arity.zero? ? builder.instance_eval(&block) : yield(builder)
     Pipeline.new(builder.steps, version:)
   end
 end
