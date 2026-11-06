@@ -37,6 +37,20 @@ module PriceWaterfall
       @steps = []
     end
 
+    # @api private
+    # Checks {PriceWaterfall.define}'s block, which gets the builder as its one argument or as +self+.
+    # @raise [ConfigurationError] if there is no block, it has a required keyword, or it is a lambda
+    #   that can't take one argument
+    def self.check_block!(block)
+      raise ConfigurationError, "define needs a block of steps" unless block
+      if block.parameters.any? { |type, _| type == :keyreq }
+        raise ConfigurationError, "define's block can't have required keywords; it gets the builder as its one argument"
+      end
+      return unless block.lambda? && ![1, -1, -2].include?(block.arity)
+
+      raise ConfigurationError, "define's lambda must take one argument, the builder"
+    end
+
     # @return [Array<Steps::Step>] the steps added so far, in order
     def steps = @steps.dup
 
@@ -113,7 +127,7 @@ module PriceWaterfall
       name = step_name!("rounding", [name])
       no_block!("rounding", name, block)
       problem = if modes.size > 1 then "takes one rounding mode, got #{modes.size}"
-                elsif modes.any? && options.key?(:mode) then "give the mode once, as rounding :floor or mode: :floor"
+                elsif !modes.empty? && options.key?(:mode) then "give the mode once, as rounding :floor or mode: :floor"
                 end
       raise ConfigurationError.new("step #{name.inspect}: #{problem}", step: name) if problem
 

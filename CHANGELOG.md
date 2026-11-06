@@ -134,7 +134,7 @@
   shared ones, and a step's own `clock: nil` keeps the shared clock. `base :msrp do ... end` names the base. A block with any parameters keeps the
   caller's `self`. Every mistake in a DSL call (a missing value, an unknown keyword, tiers or a
   value description without braces, a wrong number of arguments, a rounding mode given twice, a
-  block given to `tiered` or `rounding`) raises `ConfigurationError`
+  block given to `tiered` or `rounding`, a define block with a required keyword) raises `ConfigurationError`
   naming the step, with a hint where Ruby read a Hash argument as keywords. The
   pipeline is checked when defined (a base first and only there, unique step names, the name
   `:rounding` kept for the rounding step, which must be last), frozen, and

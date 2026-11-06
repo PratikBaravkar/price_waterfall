@@ -62,7 +62,8 @@ module PriceWaterfall
   #   caller's +self+; a block with none runs with the builder as +self+
   # @return [Pipeline] frozen
   # @raise [ConfigurationError] if a step, a shared setting or the pipeline is invalid, no block
-  #   is given, or a lambda is given that can't take the builder as its one argument
+  #   is given, the block has a required keyword, or a lambda is given that can't take the builder
+  #   as its one argument
   # @example
   #   pricing = PriceWaterfall.define do
   #     base { |item, _ctx| item[:list_price_cents] }
@@ -71,11 +72,7 @@ module PriceWaterfall
   #   end
   #   pricing.call({ list_price_cents: 4599 }).cents  # => 4140
   def self.define(version: nil, sources: {}, operators: {}, clock: nil, &block)
-    raise ConfigurationError, "define needs a block of steps" unless block
-    if block.lambda? && (![1, -1, -2].include?(block.arity) || block.parameters.any? { |type, _| type == :keyreq })
-      raise ConfigurationError, "define's lambda must take one argument, the builder"
-    end
-
+    Builder.check_block!(block)
     builder = Builder.new(sources:, operators:, clock:)
     block.arity.zero? ? builder.instance_eval(&block) : yield(builder)
     Pipeline.new(builder.steps, version:)
