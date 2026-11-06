@@ -296,6 +296,11 @@ RSpec.describe "PriceWaterfall.define" do # rubocop:disable RSpec/DescribeClass
                         "step :rounding: give the mode once, as rounding :floor or mode: :floor")
     end
 
+    it "rejects a nil rounding mode given with mode: too" do
+      expect { PriceWaterfall.define { base(1) && rounding(nil, mode: :floor) } }
+        .to raise_error(PriceWaterfall::ConfigurationError, /\Astep :rounding: give the mode once/)
+    end
+
     it "takes the rounding mode as mode:" do
       expect(PriceWaterfall.define { base(105) && rounding(mode: :floor, to: 10) }.call({}).cents).to eq(100)
     end
@@ -325,10 +330,11 @@ RSpec.describe "PriceWaterfall.define" do # rubocop:disable RSpec/DescribeClass
       end
     end
 
-    it "rejects a lambda with a required keyword" do
-      [->(k:) {}, ->(*_a, k:) {}].each do |block|
+    it "rejects a block or lambda with a required keyword" do
+      [->(k:) {}, ->(*_a, k:) {}, proc { |k:| }, proc { |_p, k:| }].each do |block|
         expect { PriceWaterfall.define(&block) }
-          .to raise_error(PriceWaterfall::ConfigurationError, "define's lambda must take one argument, the builder")
+          .to raise_error(PriceWaterfall::ConfigurationError,
+                          "define's block can't have required keywords; it gets the builder as its one argument")
       end
     end
 
