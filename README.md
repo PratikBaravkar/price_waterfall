@@ -303,7 +303,7 @@ pricing.names  # => [:base, :contract, :customer_tier, :loyalty, :volume, :min_m
 | `override name, value` | `Override` | |
 | `percent name, value` / `surcharge name, value` | `Percent` / `Surcharge` | |
 | `amount name, value` | `Amount` | caps at 0; `cap: false` raises instead |
-| `tiered name, { tiers }, quantity: value` | `Tiered` | the tiers need braces, or Ruby reads them as keywords |
+| `tiered name, { tiers }, quantity: value` | `Tiered` | the tiers need braces, or Ruby reads them as keywords (so does a value description: `percent :p, { ctx: "pct" }`) |
 | `step(name) { \|cents, item, ctx\| ... }` | `Custom` | returns `[new_cents, note]` |
 | `rounding mode, to: n` | `Round` | named `:rounding` unless given `name:` |
 
@@ -315,7 +315,7 @@ pricing.names  # => [:base, :contract, :customer_tier, :loyalty, :volume, :min_m
 - **Shared settings**: `define(sources:, operators:, clock:)` passes them to every step, so data
   inputs and conditions can name your sources and operators. A step's own `sources:` or
   `operators:` are added to the shared ones, replacing any with the same name.
-- **A block with an argument keeps your `self`**, so your own methods and instance variables work
+- **A block with a parameter keeps your `self`**, so your own methods and instance variables work
   inside it:
 
   ```ruby

@@ -45,6 +45,14 @@ RSpec.describe "PriceWaterfall.define" do # rubocop:disable RSpec/DescribeClass
     expect(pct.new.build.call({}).cents).to eq(750)
   end
 
+  it "keeps the caller's self in a block with any parameters" do
+    klass = Class.new do
+      def builds = [PriceWaterfall.define { |p, _q| p.base(price) }, PriceWaterfall.define { |*a| a[0].base(price) }]
+      def price = 42
+    end
+    expect(klass.new.builds.map { |pricing| pricing.call({}).cents }).to eq([42, 42])
+  end
+
   it "sets the version" do
     expect(PriceWaterfall.define(version: "2026-11-05") { base 1 }.version).to eq("2026-11-05")
   end
@@ -222,8 +230,26 @@ RSpec.describe "PriceWaterfall.define" do # rubocop:disable RSpec/DescribeClass
     it "explains tiers written without braces" do
       expect { PriceWaterfall.define { base(1) && tiered(:volume, 10 => 5, quantity: 12) } }
         .to raise_error(PriceWaterfall::ConfigurationError,
-                        "step :volume: 10 can't be an option name; write a Hash argument in braces, " \
+                        "step :volume: 10 can't be an option name; write the tiers in braces, " \
                         "such as tiered :volume, { 10 => 5 }, quantity: ...")
+    end
+
+    it "says option names are Symbols for other steps" do
+      expect { PriceWaterfall.define { base(1) && percent(:p, 5, "if" => true) } }
+        .to raise_error(PriceWaterfall::ConfigurationError, 'step :p: "if" can\'t be an option name; option names ' \
+                                                            "are Symbols, and a Hash argument needs braces")
+    end
+
+    it "explains a value description written without braces" do
+      expect { PriceWaterfall.define { base(1) && percent(:p, ctx: "pct") } }
+        .to raise_error(PriceWaterfall::ConfigurationError, "step :p: needs a value or a block; write the value " \
+                                                            "description in braces, such as percent :p, { ctx: ... }")
+    end
+
+    it "explains a base value description written without braces" do
+      expect { PriceWaterfall.define { base source: "price" } }
+        .to raise_error(PriceWaterfall::ConfigurationError, "step :base: needs a value or a block; write the value " \
+                                                            "description in braces, such as base({ source: ... })")
     end
 
     it "rejects a wrong number of arguments, naming the step" do

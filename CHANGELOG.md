@@ -131,9 +131,10 @@
   (`base`, `override`, `percent`, `surcharge`, `amount`, `tiered`, `step`, `rounding`), `if:` /
   `unless:` for conditions, and shared `sources:`, `operators:` and `clock:` for every step,
   checked once even if no step uses them; a step's own `sources:` / `operators:` are added to the
-  shared ones. `base :msrp do ... end` names the base. A block with an argument keeps the
-  caller's `self`. Every mistake in a DSL call (a missing value, an unknown keyword, tiers
-  without braces, a wrong number of arguments) raises `ConfigurationError` naming the step. The
+  shared ones. `base :msrp do ... end` names the base. A block with any parameters keeps the
+  caller's `self`. Every mistake in a DSL call (a missing value, an unknown keyword, tiers or a
+  value description without braces, a wrong number of arguments) raises `ConfigurationError`
+  naming the step, with a hint where Ruby read a Hash argument as keywords. The
   pipeline is checked when defined (a base first and only there, unique step names, the name
   `:rounding` kept for the rounding step, which must be last), frozen, and
   `call(item, ctx)` returns a `Result` with its `version`. `Pipeline.new(steps, version:)` builds
