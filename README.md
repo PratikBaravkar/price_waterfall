@@ -1,7 +1,5 @@
 # PriceWaterfall
 
-> **Work in progress — not yet released.** The API below is the planned v0.1 design and may change.
-
 A Ruby gem for layered, explainable price calculation. **Every price explains itself.**
 
 Prices in B2B and e-commerce apps pass through many layers: list price, price lists,
