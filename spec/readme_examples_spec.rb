@@ -6,6 +6,8 @@
 #   long expression, "# => value" (or "# raises") may go on the next line instead, right after
 #   the expression.
 # - A line ending in "# raises Some::Error" checks that the expression raises it.
+# - A line ending in ".explain" followed by "# " comment lines checks that the trace is exactly
+#   those lines.
 # - A block preceded by "<!-- readme-spec: skip ... -->" is not run (e.g. a planned API).
 module ReadmeExamples
   PATH = File.expand_path("../README.md", __dir__)
@@ -21,8 +23,19 @@ module ReadmeExamples
 
   # Turns the "# =>" and "# raises" annotations into expectations.
   def self.with_expectations(code)
-    joined(code).gsub(/^([ \t]*)(.+?)[ \t]+# => (.+)$/, "\\1expect(\\2).to eq(\\3)")
-                .gsub(/^([ \t]*)(.+?)[ \t]+# raises ([\w:]+)$/, "\\1expect { \\2 }.to raise_error(\\3)")
+    joined(with_explain_output(code))
+      .gsub(/^([ \t]*)(.+?)[ \t]+# => (.+)$/, "\\1expect(\\2).to eq(\\3)")
+      .gsub(/^([ \t]*)(.+?)[ \t]+# raises ([\w:]+)$/, "\\1expect { \\2 }.to raise_error(\\3)")
+  end
+
+  # Turns an expression ending in ".explain", followed by "# " lines (not "# =>" or "# raises"),
+  # into a check that it returns exactly those lines.
+  def self.with_explain_output(code)
+    code.gsub(/^([ \t]*)(\S.*\.explain)\n((?:[ \t]*# (?!=> |raises ).*\n)+)/) do
+      indent, expression, output = Regexp.last_match.captures
+      text = output.lines.map { |line| line.sub(/\A[ \t]*# /, "") }.join.chomp
+      "#{indent}expect(#{expression}).to eq(#{text.inspect})\n"
+    end
   end
 
   # Joins each "# =>" or "# raises" line onto the expression on the line right before it.
@@ -49,6 +62,16 @@ RSpec.describe ReadmeExamples do
 
   it "joins a \"# =>\" line onto the expression before it" do
     expect(described_class.with_expectations("x = 1 +\n  1\nx\n# => 2\n")).to eq("x = 1 +\n  1\nexpect(x).to eq(2)\n")
+  end
+
+  it "turns an explain call and the \"# \" lines after it into a check of the whole trace" do
+    code = "r.explain\n# base  100  base\n# promo  90  -10 (10%)\nr.cents # => 90\n"
+    expect(described_class.with_expectations(code))
+      .to eq("expect(r.explain).to eq(\"base  100  base\\npromo  90  -10 (10%)\")\nexpect(r.cents).to eq(90)\n")
+  end
+
+  it "leaves an explain call followed by \"# =>\" to the usual check" do
+    expect(described_class.with_expectations("r.explain\n# => \"x\"\n")).to eq("expect(r.explain).to eq(\"x\")\n")
   end
 
   it "rejects a \"# =>\" line it can't join onto the expression right before it" do

@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-30
+
 ### Added
 
 - Error classes: `PriceWaterfall::Error` (base), `ConfigurationError`, `InvalidAmount` and
@@ -54,7 +56,7 @@
   a Hash. Accepted anywhere a step takes a value; unknown keys are rejected.
 - `PriceWaterfall::Registered`: one lookup for registered sources and operators; names must be
   Strings (with a valid encoding) or Symbols, and a name registered as both a String and a Symbol is rejected. `Base`
-  rejects `operators:` (unless empty) and `clock:` as well as conditions and time windows. Path
+  rejects `operators:` and `clock:` as well as conditions and time windows. Path
   segments with spaces around them are rejected.
 - Conditions described in data for `condition:` / `skip_if:` (`Conditions::Compiler`): `eq`,
   `not_eq`, `in`, `not_in`, `gt`, `gte`, `lt`, `lte`, `between`, `present`, `blank`, `all`, `any`,
@@ -121,3 +123,23 @@
   converted is rejected) and then must not contain control characters such as line breaks, or be only whitespace, Unicode included
   (`PriceWaterfall::StepName`). `all`, `any` and `not` accept plain callable children, run as
   user code. Conditions return real booleans.
+- Numbers parsed from a BigDecimal or a numeric String (percentages, `Tiered` quantities and
+  minimums, numbers in data conditions) may have at most 1000 digits, counted as the number is
+  written out in decimal (`1e999` and `1e-1000` have 1000; signs, spaces and the decimal point
+  don't count, while a String's leading zeros do); a longer one is rejected with `InvalidAmount` before it is converted, so a huge
+  value in request data (`BigDecimal("1e100000000")`) can't hold up pricing. A String that is not
+  a number is written in short in the error.
+- `PriceWaterfall.define` and `PriceWaterfall::Pipeline`: a DSL with one method per step type
+  (`base`, `override`, `percent`, `surcharge`, `amount`, `tiered`, `step`, `rounding`), `if:` /
+  `unless:` for conditions, and shared `sources:`, `operators:` and `clock:` for every step,
+  checked once even if no step uses them; a step's own `sources:` / `operators:` are added to the
+  shared ones, and a step's own `clock:`, `sources:` or `operators:` set to `nil` keeps the
+  shared one. `base :msrp do ... end` names the base. A block with any parameters keeps the
+  caller's `self`. Every mistake in a DSL call (a missing value, an unknown keyword, tiers or a
+  value description without braces, a wrong number of arguments, a rounding mode given twice, a
+  block given to `tiered` or `rounding`, a define block that can't take the builder as its first parameter) raises `ConfigurationError`
+  naming the step, with a hint where Ruby read a Hash argument as keywords. The
+  pipeline is checked when defined (a base first and only there, unique step names, the name
+  `:rounding` kept for the rounding step, which must be last), frozen, and
+  `call(item, ctx)` returns a `Result` with its `version`. `Pipeline.new(steps, version:)` builds
+  one from steps directly.

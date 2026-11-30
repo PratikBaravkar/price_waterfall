@@ -30,6 +30,64 @@ RSpec.describe PriceWaterfall::Number do
         expect { described_class.parse(BigDecimal("NaN"), "qty") }.to raise_error(PriceWaterfall::InvalidAmount)
       end
 
+      it "rejects a huge BigDecimal" do
+        expect { described_class.parse(BigDecimal("1e100000000"), "quantity") }
+          .to raise_error(PriceWaterfall::InvalidAmount,
+                          "quantity must have at most 1000 digits, got BigDecimal ~1e100000000")
+      end
+
+      it "rejects a huge BigDecimal quickly, before converting it", :aggregate_failures do
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        expect { described_class.parse(BigDecimal("1e100000000"), "quantity") }
+          .to raise_error(PriceWaterfall::InvalidAmount)
+        expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 0.1
+      end
+
+      it "rejects a BigDecimal with too many decimal places" do
+        expect { described_class.parse(BigDecimal("1.#{"1" * 1000}"), "percentage") }
+          .to raise_error(PriceWaterfall::InvalidAmount, /\Apercentage must have at most 1000 digits/)
+      end
+
+      it "rejects a tiny BigDecimal" do
+        expect { described_class.parse(BigDecimal("1e-1001"), "qty") }
+          .to raise_error(PriceWaterfall::InvalidAmount, /must have at most 1000 digits/)
+      end
+
+      it "rejects a numeric String that is too long, writing only its start" do
+        expect { described_class.parse("1" * 1001, "quantity") }
+          .to raise_error(PriceWaterfall::InvalidAmount,
+                          /\Aquantity must have at most 1000 digits, got String "1+\.\.\."\z/)
+      end
+
+      it "counts every digit of a String, leading zeros included" do
+        expect { described_class.parse("#{"0" * 1000}5", "q") }
+          .to raise_error(PriceWaterfall::InvalidAmount, /1000 digits/)
+      end
+
+      it "doesn't count a String's spaces, sign or decimal point" do
+        padded = "#{" " * 1000}+#{"1" * 999}.5 "
+        expect([described_class.parse(padded, "q"), described_class.parse("+#{"1" * 1000}", "q")])
+          .to eq([Rational("#{"1" * 999}.5"), Integer("1" * 1000)])
+      end
+
+      it "writes a long String that is not a number in short" do
+        expect { described_class.parse("x" * 5000, "q") }
+          .to raise_error(PriceWaterfall::InvalidAmount, /\Aq must be a number, got String "x+\.\.\."\z/)
+      end
+
+      it "accepts a BigDecimal and a String of 1000 digits" do
+        expect([described_class.parse(BigDecimal("1e999"), "q"), described_class.parse("1" * 1000, "q")])
+          .to eq([10**999, Integer("1" * 1000)])
+      end
+
+      it "counts a BigDecimal's digits as written out, on either side of the point" do
+        expect([BigDecimal("1e-1000"), BigDecimal("1e1000"), BigDecimal("1e-1001")].map do |value|
+          described_class.parse(value, "q")
+        rescue PriceWaterfall::InvalidAmount
+          :rejected
+        end).to eq([Rational(1, 10**1000), :rejected, :rejected])
+      end
+
       it "rejects a Complex number" do
         expect { described_class.parse(Complex(1, 2), "qty") }.to raise_error(PriceWaterfall::InvalidAmount, /Complex/)
       end

@@ -1,7 +1,5 @@
 # PriceWaterfall
 
-> **Work in progress — not yet released.** The API below is the planned v0.1 design and may change.
-
 A Ruby gem for layered, explainable price calculation. **Every price explains itself.**
 
 Prices in B2B and e-commerce apps pass through many layers: list price, price lists,
@@ -9,7 +7,6 @@ customer-group discounts, volume tiers, rounding. When a line comes out wrong, n
 quickly answer *"why is this line $41.40?"*. PriceWaterfall runs those layers as an explicit,
 ordered pipeline and returns the final price in integer cents together with a step-by-step trace.
 
-<!-- readme-spec: skip (planned API) -->
 ```ruby
 pricing = PriceWaterfall.define do
   base { |item, _ctx| item[:list_price_cents] }
@@ -41,8 +38,8 @@ Supported Rubies: 3.2 and newer.
 ## Steps
 
 A pipeline is an ordered list of steps. Each step takes the running price in integer cents and
-returns the new price and a note for the trace. The pipeline and its DSL are still being built; the
-step classes below are what they're made of, and can already be used on their own.
+returns the new price and a note for the trace. [Pipelines](#pipelines) build and run them for you;
+the step classes below are what they're made of, and can also be used on their own.
 
 | Step | What it does | Trace notes |
 |---|---|---|
@@ -273,11 +270,77 @@ Hash is never read for "now".
 Otherwise it comes from `clock:` (a callable with no arguments), which defaults to `Time.now`.
 `clock:` is checked even on a step without a window.
 
+## Pipelines
+
+`PriceWaterfall.define` builds a pipeline from a small DSL, one method per step type, in the order
+the steps run. It checks everything once and returns a frozen `PriceWaterfall::Pipeline`, so define
+it once (a constant is fine) and share it across threads; `call(item, ctx)` prices one item and
+returns a [`Result`](#results-and-explain).
+
+```ruby
+pricing = PriceWaterfall.define(version: "2026-11-05") do
+  base { |item, _ctx| item[:list_price_cents] }
+  override :contract, { ctx: "contract_prices", key: { item: "sku" } }
+  percent  :customer_tier, { ctx: "tier_discount" }, unless: { item: "net_price", eq: true }
+  amount   :loyalty, ->(_item, ctx) { ctx[:loyalty_off_cents] }
+  tiered   :volume, { 10 => 5, 50 => 10 }, quantity: { item: "qty" }
+  step(:min_margin) { |cents, item, _ctx| [[cents, item[:cost_cents]].max, "floor at cost"] }
+  rounding :half_up, to: 5
+end
+
+item = { sku: "TEE-1", list_price_cents: 4599, cost_cents: 2000, qty: 60 }
+result = pricing.call(item, { tier_discount: 10, loyalty_off_cents: 200 })
+result.cents   # => 3545
+result.version # => "2026-11-05"
+pricing.names  # => [:base, :contract, :customer_tier, :loyalty, :volume, :min_margin, :rounding]
+```
+
+| DSL | Step | |
+|---|---|---|
+| `base value` or `base { \|item, ctx\| ... }` | `Base` | named `:base` unless given a name: `base :msrp do ... end` or `name: :msrp` |
+| `override name, value` | `Override` | |
+| `percent name, value` / `surcharge name, value` | `Percent` / `Surcharge` | |
+| `amount name, value` | `Amount` | caps at 0; `cap: false` raises instead |
+| `tiered name, { tiers }, quantity: value` | `Tiered` | the tiers need braces, or Ruby reads them as keywords (so does a value description: `percent :p, { ctx: "pct" }`) |
+| `step(name) { \|cents, item, ctx\| ... }` | `Custom` | returns `[new_cents, note]` |
+| `rounding mode, to: n` | `Round` | named `:rounding` unless given `name:` |
+
+- **Values** are anything a step takes: a literal, a callable `(item, ctx)`, a block, or a
+  [value description](#value-sources).
+- **`if:` / `unless:`** take the same forms as a step's `condition:` / `skip_if:`: a callable,
+  a [data condition](#conditions-in-data), `true` or `false`. `starts_at:` and `ends_at:` limit a
+  step to a [time window](#time-windows).
+- **Shared settings**: `define(sources:, operators:, clock:)` passes them to every step, so data
+  inputs and conditions can name your sources and operators. A step's own `sources:` or
+  `operators:` are added to the shared ones, replacing any with the same name; a step's own
+  `clock:` replaces the shared clock. A step's own `clock:`, `sources:` or `operators:` set to
+  `nil` keeps the shared one, so settings passed along (`clock: opts[:clock]`) can be `nil`.
+- **A block with a parameter keeps your `self`**, so your own methods and instance variables work
+  inside it:
+
+  ```ruby
+  class Pricing
+    def pipeline = PriceWaterfall.define { |p| p.base(1000) && p.percent(:promo, promo_pct) }
+    def promo_pct = 10
+  end
+  Pricing.new.pipeline.call({}).cents # => 900
+  ```
+
+- **Checked when defined**, as `PriceWaterfall::ConfigurationError`: the first step is a base, and
+  only the first; step names are unique; the name `:rounding` is kept for the rounding step, which
+  is last (name an earlier one: `rounding :floor, name: :pre_tax`); the shared settings; each
+  step's own checks; and each DSL call, so a forgotten value or a mistyped keyword names the step.
+
+```ruby
+PriceWaterfall.define { percent :promo, 10 } # raises PriceWaterfall::ConfigurationError
+PriceWaterfall.define { base(100) && percent(:promo) } # raises PriceWaterfall::ConfigurationError
+```
+
 ## Results and explain
 
 Every price comes back as a `PriceWaterfall::Result`: the final `cents`, one `Entry` per step
 (name, price before and after, the change, and the note), and the `version` of the rules that
-produced it. Pipelines (coming next) build it for you; it can also be built from entries directly:
+produced it. A [pipeline](#pipelines) builds it for you; it can also be built from entries directly:
 
 ```ruby
 entry = ->(step, before, after, note) { PriceWaterfall::Entry.new(step:, before:, after:, note:) }
