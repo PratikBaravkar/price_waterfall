@@ -47,6 +47,11 @@ require_relative "price_waterfall/result"
 require_relative "price_waterfall/pipeline"
 require_relative "price_waterfall/builder/arguments"
 require_relative "price_waterfall/builder"
+require_relative "price_waterfall/registry"
+require_relative "price_waterfall/loader"
+require_relative "price_waterfall/loader/problems"
+require_relative "price_waterfall/loader/step_entry"
+require_relative "price_waterfall/loader/order"
 
 # Layered, explainable price calculation in integer cents.
 #
@@ -60,6 +65,8 @@ module PriceWaterfall
   # @param operators [Hash{Symbol, String => #call}] operators that data conditions may name
   # @param clock [#call, nil] clock for time-limited steps; defaults to +Time.now+
   # @param hide_values [Boolean] write condition reasons without the values read; see {Pipeline#initialize}
+  # @param registry [Registry, nil] adds its sources and operators to +sources:+ and +operators:+,
+  #   and is frozen
   # @yieldparam builder [Builder] when the block takes any parameters (+|p|+, +|*a|+), keeping the
   #   caller's +self+; a block with none runs with the builder as +self+. A block with parameters
   #   must take the builder positionally.
@@ -74,10 +81,46 @@ module PriceWaterfall
   #     rounding :half_up, to: 5
   #   end
   #   pricing.call({ list_price_cents: 4599 }).cents  # => 4140
-  def self.define(version: nil, sources: {}, operators: {}, clock: nil, hide_values: false, &block)
+  def self.define(version: nil, sources: {}, operators: {}, clock: nil, hide_values: false, registry: nil, &block)
     Builder.check_block!(block)
-    builder = Builder.new(sources:, operators:, clock:)
+    builder = Builder.new(**Builder.with_registry(Registry.check!(registry)&.freeze, sources:, operators:), clock:)
     block.parameters.empty? ? builder.instance_eval(&block) : yield(builder)
     Pipeline.new(builder.steps, version:, hide_values:)
+  end
+
+  # Builds a pipeline from rules written as data, so they can live in a JSON file, a YAML file or a
+  # database column and change without a deploy. Parsing is up to you: +load+ takes a Hash.
+  #
+  # @param config [Hash] +version+ (optional) and +steps+, a list of step entries such as
+  #   +{ "type": "percent", "name": "promo", "value": 10, "if": { ... } }+; keys may be Strings
+  #   or Symbols
+  # @param registry [Registry, nil] custom step types, sources and operators the config may name;
+  #   frozen once loaded
+  # @param clock [#call, nil] clock for time-limited steps; defaults to +Time.now+
+  # @param hide_values [Boolean] see {Pipeline#initialize}
+  # @return [Pipeline] frozen
+  # @raise [ConfigurationError] naming the first problem and where it is:
+  #   +steps[3].if.all[0]: unknown key "equals" (expected one of: ...)+
+  # @example
+  #   pricing = PriceWaterfall.load(JSON.parse(File.read("pricing.json")))
+  def self.load(config, registry: nil, clock: nil, hide_values: false)
+    TimeWindow.check_clock!(clock)
+    Registry.check!(registry)&.freeze
+    Loader.new(config, registry:, clock:).pipeline(hide_values:)
+  end
+
+  # Checks rules written as data without building them, for an admin form that checks a change
+  # before saving it.
+  #
+  # @param config [Hash] as for {.load}
+  # @param registry [Registry, nil] as for {.load}; not frozen
+  # @return [Array<Hash{Symbol => String}>] every problem as +{ path:, message: }+, in order; empty
+  #   when the config is valid
+  # @example
+  #   PriceWaterfall.validate({ steps: [{ type: "percent", name: "promo", value: 150 }] })
+  #   # => [{ path: "steps[0]", message: "percentage must be between 0 and 100, got 150" },
+  #   #     { path: "steps[0]", message: "the first step must be a base" }]
+  def self.validate(config, registry: nil)
+    Loader.new(config, registry: Registry.check!(registry)).problems.map(&:to_h)
   end
 end

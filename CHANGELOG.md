@@ -166,3 +166,17 @@
   `skip_if`, or with nothing to apply (no value, a share that rounds to 0 cents, an override with
   no price). Recorded by the step, so callers don't read notes to find skipped steps. An entry
   can't be skipped and change the price.
+- Rules as data: `PriceWaterfall.load(config, registry:, clock:, hide_values:)` builds a frozen
+  `Pipeline` from a Hash with `version` and `steps` (from JSON, YAML or a database; String or
+  Symbol keys). Each step entry names a built-in `type` (`base`, `override`, `percent`,
+  `surcharge`, `amount`, `tiered`, `rounding`) or a registered one, and goes through the same
+  `Builder` methods as the DSL, so both apply the same checks and give the same results.
+- `PriceWaterfall.validate(config, registry:)` lists every problem as `{ path:, message: }`
+  (`steps[3].if.all[0]`, `steps[2].type`), empty when the config is valid; `load` raises the first
+  as a `ConfigurationError` naming its path and step. It checks the config's shape, known types and
+  keys, required keys, each step as `define` would, and the order (a base first and only there,
+  unique names, the rounding step last), each with the path of the step at fault.
+- `PriceWaterfall::Registry`: custom step types (`step(name) { |cents, item, ctx, params| ... }`,
+  the entry's other keys passed as frozen `params`), value sources and operators, registered by
+  name for data to use. Names that are built in or registered twice are rejected; a registry is
+  frozen once a pipeline is built from it. `define(registry:)` adds its sources and operators.

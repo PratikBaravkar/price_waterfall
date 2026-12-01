@@ -82,6 +82,6 @@ module PriceWaterfall
         raise ConfigurationError, "#{label}: #{e.message}"
       end
     end
-    private_class_method :check!, :name_of, :lookup, :check_arity
+    private_class_method :check!, :lookup, :check_arity
   end
 end
