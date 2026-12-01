@@ -171,10 +171,10 @@ PriceWaterfall::Resolver.build({ "value" => { "min" => 1 } }).call({}, {}) # => 
 - A source is a callable `(item, ctx)` passed in `sources:`. Data can only name sources you
   registered, and an unknown name is rejected when the step is built, as is a name registered
   twice (`"vip"` and `:vip`).
-- **Sources and operators run once per call.** Within one `call`, a source runs once for the item
-  and context, and an operator once for each value and argument it is given; every step that reads
-  them, and the note for a skipped step, gets that first result. Keep them free of side effects
-  all the same. A Ruby callable inside a description (such as a `key:` lambda) is called again to
+- **Sources and operators run once per step.** Within a step, a source runs once for the item and
+  context, and an operator once for each value and argument it is given, so writing a skipped
+  step's note doesn't call them again. The next step calls them afresh and sees any change an
+  earlier step made to the item or context. Keep them free of side effects all the same. A Ruby callable inside a description (such as a `key:` lambda) is called again to
   write a skipped step's note; if it then gives a different answer or raises, the step still
   skips, with the note `skipped (condition)` or `skipped (skip_if)`.
 
@@ -224,7 +224,9 @@ black_friday.call(1000, { category: "hats" }, { customer: { group: "retail" } })
   `to_h` (an audit trail) where customer data must not go, define the pipeline with
   `hide_values: true`: reasons then name what was read, not its value
   (`skipped (condition: ctx.customer.email is not staff "example.com")`,
-  `item.qty < ctx.min_qty`); values written in the rules themselves still show.
+  `item.qty < ctx.min_qty`); values written in the rules themselves still show. This covers
+  condition reasons only: step notes keep the prices, percentages and quantities they apply
+  (`-460 (10%)`, `skipped (qty 4 below 10)`), as they are the trace itself.
 
 - **No type guessing.** Values are compared as they are: `"10"` is not `10`, and a comparison that
   can't be made (`nil >= 10`, `"12" >= 10`, or an object whose `==` raises) is false, never an

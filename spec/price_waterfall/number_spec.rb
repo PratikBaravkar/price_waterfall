@@ -144,6 +144,10 @@ RSpec.describe PriceWaterfall::Number do
         .to eq(%w[~1e1000001 ~1e1000000 ~1e300000 ~1e-2000 ~1e-1999 ~1e-1999])
     end
 
+    it "writes a tiny negative Rational without failing" do
+      expect(described_class.format(Rational(-1, 10**400))).to eq("~1e-400")
+    end
+
     it "writes it as .format writes the same value as a Rational" do
       expect(values.map { |value| described_class.format(value.to_r) })
         .to eq(values.map { |value| described_class.format_decimal(value) })

@@ -98,7 +98,8 @@ module PriceWaterfall
       # @param item [Object] the item being priced, passed to callables
       # @param ctx [Object] the pricing context, passed to callables
       # @param now [Time, nil] the moment to price at, for a time window; +nil+ asks the clock.
-      #   Inside a {Pipeline} (or another step's call) the run's moment is used unless one is given.
+      #   Inside a {Pipeline} (or another step's call) the run's moment is used unless one is given;
+      #   a step given its own moment still writes reasons as the pipeline does (+hide_values+).
       # @return [Array(Integer, String)] price after this step and the frozen trace note
       # @raise [InvalidAmount] if the price going in or out, a value from user code, or +now+ is
       #   not allowed, or the step's own checks fail unexpectedly; the message names the step
@@ -107,7 +108,7 @@ module PriceWaterfall
       def call(cents, item, ctx, now: nil)
         return evaluate(cents, item, ctx).first(2) if nil.equal?(now) && Run.current
 
-        Run.start(now:) { evaluate(cents, item, ctx).first(2) }
+        Run.start(now:, hide_values: Run.hiding_values?) { evaluate(cents, item, ctx).first(2) }
       rescue InvalidAmount => e
         raise if e.step
 
@@ -120,12 +121,12 @@ module PriceWaterfall
       #   {Entry#skipped?})
       # @raise (see #call)
       def evaluate(cents, item, ctx)
+        Run.current.next_step
         input!(cents)
         note = skip_note(item, ctx)
         return [cents, note, true] if note
 
-        after, note, skipped = apply(cents, item, ctx)
-        [cents!(after, "result"), note.frozen? ? note : note.dup.freeze, skipped == true]
+        applied(apply(cents, item, ctx))
       rescue StepError
         raise
       rescue StandardError => e
@@ -165,6 +166,11 @@ module PriceWaterfall
       #   +true+ when the step had nothing to apply (see {#skip})
       def apply(_cents, _item, _ctx)
         raise NotImplementedError, "#{self.class} must implement #apply"
+      end
+
+      # @return [Array(Integer, String, Boolean)] what {#apply} gave, checked, with a frozen note
+      def applied((after, note, skipped))
+        [cents!(after, "result"), note.frozen? ? note : note.dup.freeze, skipped == true]
       end
 
       # @return [Array(Integer, String, true)] the price unchanged, recorded as skipped:
