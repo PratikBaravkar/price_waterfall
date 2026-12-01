@@ -39,10 +39,15 @@ result.explain
 
 ## Installation
 
-Add it to your Gemfile, or install it on its own:
+Add it to your app's Gemfile:
 
 ```bash
 bundle add price_waterfall
+```
+
+Or install it on its own, without Bundler:
+
+```bash
 gem install price_waterfall
 ```
 
@@ -50,7 +55,8 @@ gem install price_waterfall
 require "price_waterfall"
 ```
 
-It has no runtime dependencies and needs Ruby 3.2 or newer. Rails is not required.
+It has no runtime dependencies and needs Ruby 3.2 or newer (CI tests 3.2, 3.3, 3.4 and 4.0).
+Rails is not required.
 
 ## Design rules
 
@@ -58,8 +64,6 @@ It has no runtime dependencies and needs Ruby 3.2 or newer. Rails is not require
 - Integer cents only — no floats for money.
 - Explicit, ordered steps; skipped steps still appear in the trace.
 - Immutable results.
-
-Supported Rubies: 3.2, 3.3, 3.4 and 4.0, tested in CI.
 
 ## Pipelines
 
