@@ -83,11 +83,7 @@ module PriceWaterfall
   #   pricing.call({ list_price_cents: 4599 }).cents  # => 4140
   def self.define(version: nil, sources: {}, operators: {}, clock: nil, hide_values: false, registry: nil, &block)
     Builder.check_block!(block)
-    if registry
-      sources = registry.freeze.sources.merge(sources)
-      operators = registry.operators.merge(operators)
-    end
-    builder = Builder.new(sources:, operators:, clock:)
+    builder = Builder.new(**Builder.with_registry(Registry.check!(registry)&.freeze, sources:, operators:), clock:)
     block.parameters.empty? ? builder.instance_eval(&block) : yield(builder)
     Pipeline.new(builder.steps, version:, hide_values:)
   end
@@ -108,7 +104,8 @@ module PriceWaterfall
   # @example
   #   pricing = PriceWaterfall.load(JSON.parse(File.read("pricing.json")))
   def self.load(config, registry: nil, clock: nil, hide_values: false)
-    registry&.freeze
+    TimeWindow.check_clock!(clock)
+    Registry.check!(registry)&.freeze
     Loader.new(config, registry:, clock:).pipeline(hide_values:)
   end
 
@@ -123,5 +120,7 @@ module PriceWaterfall
   #   PriceWaterfall.validate({ steps: [{ type: "percent", name: "promo", value: 150 }] })
   #   # => [{ path: "steps[0]", message: "percentage must be between 0 and 100, got 150" },
   #   #     { path: "steps[0]", message: "the first step must be a base" }]
-  def self.validate(config, registry: nil) = Loader.new(config, registry:).problems.map(&:to_h)
+  def self.validate(config, registry: nil)
+    Loader.new(config, registry: Registry.check!(registry)).problems.map(&:to_h)
+  end
 end

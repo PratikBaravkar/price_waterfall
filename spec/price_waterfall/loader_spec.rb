@@ -35,6 +35,15 @@ RSpec.describe PriceWaterfall::Loader do
       expect(load({ steps: [{ type: :base, value: 5 }] }).call({}).cents).to eq(5)
     end
 
+    it "reads a Symbol value of a base as its value, not its name" do
+      expect(problems({ steps: [{ type: "base", value: :x, name: "b" }] }))
+        .to eq([{ path: "steps[0]", message: "base price must be a non-negative Integer of cents, got Symbol :x" }])
+    end
+
+    it "checks a base's name" do
+      expect(problems({ steps: [{ type: "base", value: 1, name: 5 }] }).first[:message]).to start_with("name must be")
+    end
+
     it "names a base step as given" do
       expect(load({ steps: [{ type: "base", name: "msrp", value: 5 }] }).names).to eq([:msrp])
     end
@@ -106,6 +115,11 @@ RSpec.describe PriceWaterfall::Loader do
       spy = PriceWaterfall::Registry.new.step(:spy) { |c, _i, _x, params| [c, [params, params[:tags]].all?(&:frozen?).to_s] }
       expect(load(steps({ "type" => "spy", "tags" => ["a"] }),
                   registry: spy).call({ price: 1 }).entries.last.note).to eq("true")
+    end
+
+    it "reports a key with a broken encoding as unknown, rather than failing" do
+      entry = { "type" => "min_margin", "\xFF" => 1 }
+      expect(problems(steps(entry), registry:).first).to include(path: "steps[1]", message: start_with("unknown key"))
     end
 
     it "lets a registered step use conditions" do
@@ -196,7 +210,7 @@ RSpec.describe PriceWaterfall::Loader do
     it "checks the clock given to load" do
       expect do
         load(steps, clock: :now)
-      end.to raise_error(PriceWaterfall::ConfigurationError, /\Aconfig: clock must be callable/)
+      end.to raise_error(PriceWaterfall::ConfigurationError, /\Aclock must be callable/)
     end
   end
 
