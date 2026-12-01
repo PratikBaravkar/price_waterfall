@@ -73,7 +73,7 @@ module PriceWaterfall
       # @param starts_at [Time, String, nil] the step is skipped before this; see {TimeWindow}
       # @param ends_at [Time, String, nil] the step is skipped from this on; see {TimeWindow}
       # @param clock [#call, nil] callable with no arguments returning the current Time, used when
-      #   the context has no +:now+; defaults to +Time.now+
+      #   the call is given no +now:+; defaults to +Time.now+
       # @param sources [Hash{Symbol, String => #call}] value sources that data may name with
       #   +{ source: "name" }+, each a callable +(item, ctx)+
       # @param operators [Hash{Symbol, String => #call}] operators that data conditions may name
@@ -97,12 +97,28 @@ module PriceWaterfall
       # @param cents [Integer] price before this step
       # @param item [Object] the item being priced, passed to callables
       # @param ctx [Object] the pricing context, passed to callables
+      # @param now [Time, nil] the moment to price at, for a time window; +nil+ asks the clock.
+      #   Inside a {Pipeline} (or another step's call) the run's moment is used unless one is given.
       # @return [Array(Integer, String)] price after this step and the frozen trace note
-      # @raise [InvalidAmount] if the price going in or out, or a value from user code, is not
-      #   allowed, or the step's own checks fail unexpectedly; the message names the step
+      # @raise [InvalidAmount] if the price going in or out, a value from user code, or +now+ is
+      #   not allowed, or the step's own checks fail unexpectedly; the message names the step
       # @raise [StepError] if user code raises anything, even one of the gem's own errors; the
       #   original exception is the +cause+
-      def call(cents, item, ctx)
+      def call(cents, item, ctx, now: nil)
+        return evaluate(cents, item, ctx) if nil.equal?(now) && Run.current
+
+        Run.start(now:) { evaluate(cents, item, ctx) }
+      rescue InvalidAmount => e
+        raise if e.step
+
+        raise InvalidAmount.new("step #{name.inspect}: #{e.message}", step: name)
+      end
+
+      # @api private
+      # Runs the step inside the current {Run}, which {Pipeline#call} or {#call} has started.
+      # @return (see #call)
+      # @raise (see #call)
+      def evaluate(cents, item, ctx)
         input!(cents)
         note = skip_note(item, ctx)
         return [cents, note] if note

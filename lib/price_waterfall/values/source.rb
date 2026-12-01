@@ -24,10 +24,18 @@ module PriceWaterfall
         freeze
       end
 
+      # Inside a {Run}, the callable runs once for an item and context; later calls in the run get
+      # the same result.
+      #
       # @param item [Object]
       # @param ctx [Object]
       # @return [Object] whatever the registered callable returns
-      def call(item, ctx) = UserCode.call(callable, item, ctx)
+      def call(item, ctx)
+        run = Run.current
+        return UserCode.call(callable, item, ctx) unless run
+
+        run.remember(callable, item, ctx) { UserCode.call(callable, item, ctx) }
+      end
 
       # @return [String] how a trace names this source: +source contract_price+
       def label = "source #{name}"
