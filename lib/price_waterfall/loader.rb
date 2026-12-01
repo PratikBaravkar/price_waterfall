@@ -15,9 +15,10 @@ module PriceWaterfall
 
     # @param config [Hash] +version+ (optional) and +steps+, with String or Symbol keys
     # @param registry [Registry, nil] custom step types, sources and operators the config may name
-    # @param clock [#call, nil] clock for time-limited steps
+    # @param clock [#call, nil] clock for time-limited steps, already checked
+    # @raise [ConfigurationError] if +registry+ is not a {Registry}, or +clock+ is not a clock
     def initialize(config, registry: nil, clock: nil)
-      @registry = registry || Registry.new
+      @registry = Registry.check!(registry) || Registry.new
       @problems = Problems.new
       @built = {}
       @types = []
@@ -40,12 +41,10 @@ module PriceWaterfall
 
     def read(fields, clock)
       @version = @problems.attempt("version") { version!(fields[:version]) }
-      builder = @problems.attempt("config") do
-        Builder.new(sources: @registry.sources, operators: @registry.operators, clock:)
-      end
       return @problems.add("steps", "missing") unless fields.key?(:steps)
 
-      read_steps(fields[:steps], StepEntry.new(builder, @registry)) if builder
+      builder = Builder.new(sources: @registry.sources, operators: @registry.operators, clock:)
+      read_steps(fields[:steps], StepEntry.new(builder, @registry))
     end
 
     def read_steps(steps, reader)

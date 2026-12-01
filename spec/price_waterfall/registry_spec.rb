@@ -79,4 +79,49 @@ RSpec.describe PriceWaterfall::Registry do
     end
     expect([pricing.call({}).cents, registry.frozen?]).to eq([900, true])
   end
+
+  describe "copies" do
+    it "has tables of its own, so adding to a copy leaves the original as it was" do
+      copy = registry.dup.source(:tier) { |_i, _c| 1 }
+      expect([registry.sources, copy.sources.keys]).to eq([{}, [:tier]])
+    end
+
+    it "can be added to when copied from a frozen registry" do
+      expect(registry.freeze.dup.source(:tier) { |_i, _c| 1 }.sources.keys).to eq([:tier])
+    end
+  end
+
+  it "rejects a step type no step could be named after" do
+    expect { registry.step("") { |c, _i, _x, _p| [c, ""] } }.to config_error(/\Astep name must be a non-blank/)
+  end
+
+  describe "as define's registry:" do
+    before { registry.source(:vip) { |_item, _ctx| 1 } }
+
+    it "lets sources: replace a registered source, by String or Symbol name" do
+      prices = [:vip, "vip"].map do |name|
+        pricing = PriceWaterfall.define(registry:, sources: { name => ->(_i, _c) { 50 } }) { base({ source: "vip" }) }
+        pricing.call({}).cents
+      end
+      expect(prices).to eq([50, 50])
+    end
+
+    it "reports bad sources: as a ConfigurationError" do
+      expect { PriceWaterfall.define(registry:, sources: nil) { base 1 } }.to config_error(/\Asources: must be a Hash/)
+    end
+  end
+
+  describe "registry: given something else" do
+    def message
+      yield
+    rescue PriceWaterfall::ConfigurationError => e
+      e.message
+    end
+
+    it "is rejected by define, load and validate alike" do
+      messages = [message { PriceWaterfall.define(registry: {}) { base 1 } }, message { PriceWaterfall.load({}, registry: {}) },
+                  message { PriceWaterfall.validate({}, registry: {}) }]
+      expect(messages).to all(eq("registry: must be a PriceWaterfall::Registry, got {0 keys}"))
+    end
+  end
 end

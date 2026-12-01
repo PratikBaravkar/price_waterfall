@@ -28,6 +28,22 @@ module PriceWaterfall
       @tables = { step: {}, source: {}, operator: {} }
     end
 
+    # @api private
+    # @param registry [Object] a +registry:+ argument
+    # @return [Registry, nil] +registry+
+    # @raise [ConfigurationError] unless it is a Registry or +nil+
+    def self.check!(registry)
+      return registry if registry.nil? || registry.is_a?(Registry)
+
+      raise ConfigurationError, "registry: must be a PriceWaterfall::Registry, got #{Conditions::Reason.show(registry)}"
+    end
+
+    # A copy has tables of its own, unfrozen, so it can be added to without changing the original.
+    def initialize_copy(original)
+      super
+      @tables = @tables.transform_values(&:dup)
+    end
+
     # Registers a step type, named in data as +{ "type": "min_margin" }+. The entry's other keys
     # (beyond +type+, +name+, +if+, +unless+, +starts_at+ and +ends_at+) are passed as +params+, a
     # frozen Hash with Symbol keys.
@@ -86,6 +102,8 @@ module PriceWaterfall
 
     def key!(kind, name)
       raise ConfigurationError, "#{kind} #{Conditions::Reason.show(name)}: the registry is frozen" if frozen?
+
+      return StepName.check!(name, ConfigurationError, "step name") if kind == :step
 
       Registered.name_of(name, "#{kind}s").to_sym
     end

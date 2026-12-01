@@ -58,7 +58,7 @@ module PriceWaterfall
       def build(type, fields)
         options = fields.slice(:if, :unless, :starts_at, :ends_at)
         case type
-        when :base then @builder.base(fields[:value], name: fields[:name])
+        when :base then @builder.base(base_name(fields), fields[:value])
         when :tiered then @builder.tiered(fields[:name], fields[:tiers], quantity: fields[:quantity], **options)
         when :rounding then rounding(fields, options)
         when *Builder::VALUE_STEPS.keys
@@ -78,8 +78,13 @@ module PriceWaterfall
 
       # A registered step type takes any other keys, as its params.
       def allowed(type, entry)
-        KEYS.fetch(type) { COMMON | entry.keys.grep(String).map(&:to_sym) | entry.keys.grep(Symbol) }
+        KEYS.fetch(type) do
+          COMMON | entry.keys.grep(String).select(&:valid_encoding?).map(&:to_sym) | entry.keys.grep(Symbol)
+        end
       end
+
+      # The name is checked and passed first, so a Symbol value (as YAML can give) is never read as it.
+      def base_name(fields) = StepName.check!(fields.fetch(:name, :base), ConfigurationError, "name")
 
       def rounding(fields, options)
         modes = fields.key?(:mode) ? [fields[:mode]] : []
