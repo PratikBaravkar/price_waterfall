@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-01
+
+First release.
+
 ### Added
 
 - Error classes: `PriceWaterfall::Error` (base), `ConfigurationError`, `InvalidAmount` and
