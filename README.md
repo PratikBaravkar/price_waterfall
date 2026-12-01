@@ -351,6 +351,88 @@ PriceWaterfall.define { percent :promo, 10 } # raises PriceWaterfall::Configurat
 PriceWaterfall.define { base(100) && percent(:promo) } # raises PriceWaterfall::ConfigurationError
 ```
 
+## Rules as data
+
+Discount rules change more often than code is deployed, so a whole pipeline can also be written as
+data and loaded at run time: a Hash with `version` and `steps`, from a JSON file, a YAML file or a
+database column. `PriceWaterfall.load` checks it and returns the same frozen `Pipeline` as
+`define`. Parsing is up to you; keys may be Strings or Symbols.
+
+```ruby
+require "json"
+
+config = JSON.parse(<<~JSON)
+  { "version": "2026-11-01",
+    "steps": [
+      { "type": "base", "value": { "item": "list_price_cents" } },
+      { "type": "percent", "name": "customer_tier", "value": { "ctx": "tier_discount" } },
+      { "type": "percent", "name": "black_friday", "value": 20,
+        "if": { "item": "category", "in": ["apparel", "shoes"] },
+        "starts_at": "2026-11-27T00:00:00Z", "ends_at": "2026-12-01T00:00:00Z" },
+      { "type": "tiered", "name": "volume", "tiers": { "10": 5, "50": 10 }, "quantity": { "item": "qty" } },
+      { "type": "min_margin", "margin_cents": 100 },
+      { "type": "rounding", "mode": "half_up", "to": 5 } ] }
+JSON
+
+registry = PriceWaterfall::Registry.new
+registry.step(:min_margin) do |cents, item, _ctx, params|
+  [[cents, item[:cost_cents] + params[:margin_cents]].max, "floor at cost + #{params[:margin_cents]}"]
+end
+
+pricing = PriceWaterfall.load(config, registry:)
+item = { list_price_cents: 4599, category: "shoes", qty: 12, cost_cents: 3100 }
+result = pricing.call(item, { tier_discount: 10 }, now: Time.utc(2026, 11, 28))
+result.cents                 # => 3200
+result.entries[-2].note      # => "floor at cost + 100"
+result.version               # => "2026-11-01"
+```
+
+| `type` | Keys besides `type` |
+|---|---|
+| `base` | `value`; `name` (default `base`) |
+| `override`, `percent`, `surcharge` | `name`, `value` |
+| `amount` | `name`, `value`; `cap` (default `true`) |
+| `tiered` | `name`, `tiers`, `quantity` |
+| `rounding` | `mode` (default `half_up`), `to` (default `1`); `name` (default `rounding`) |
+| a registered step | `name` (default its type); any other keys are its `params` |
+
+- **Every step but `base`** also takes `if`, `unless`, `starts_at` and `ends_at`, written as in
+  [conditions in data](#conditions-in-data) and [time windows](#time-windows). Values are
+  [value sources](#value-sources) or literals.
+- **A `Registry`** holds what data may use beyond the built-ins: step types
+  (`step(name) { |cents, item, ctx, params| ... }`, returning `[new_cents, note]`), value sources
+  (`source(name) { |item, ctx| ... }`) and operators (`operator(name) { |value, arg| ... }`). A
+  custom step's other keys are its `params`, a frozen Hash with Symbol keys. Pass the registry to
+  `load` (or `define(registry:)`); there is no global one, so apps, tenants and tests can't affect
+  each other. A name that is built in or registered twice is rejected, and a registry is frozen
+  once a pipeline is built from it.
+- **Data can't run code.** A config can only name the built-in step types and what you
+  registered in Ruby, so rules edited in an admin form can't call anything else.
+- `load(config, registry:, clock:, hide_values:)` takes the same settings as `define`.
+
+### Checking before saving
+
+`PriceWaterfall.validate` checks a config without building it and lists **every** problem with
+where it is, for an admin form that checks a change before saving it. It returns `[]` for a valid
+config. `load` raises the first as a `ConfigurationError` (`steps[1].if.all[0]: unknown key ...`).
+
+```ruby
+problems = PriceWaterfall.validate(
+  { "steps" => [{ "type" => "base", "value" => { "item" => "price" } },
+                { "type" => "percent", "name" => "promo", "value" => 10, "if" => { "ctx" => "channel", "equals" => "b2b" } },
+                { "type" => "percent", "name" => "vip", "vlaue" => 5 },
+                { "type" => "percnt", "name" => "x" }] }
+)
+problems.map { |problem| problem[:path] } # => ["steps[1].if", "steps[2]", "steps[3].type"]
+problems[2][:message]
+# => "unknown step type \"percnt\" (expected one of: base, override, percent, surcharge, amount, tiered, rounding)"
+```
+
+Checks cover every rule `define` applies: known types and keys (a typo such as `vlaue` is
+caught), required keys, valid values, conditions and times, a base first and only there, unique
+names, and the rounding step last. Each step reports its first problem. Values read from the item
+or context are still checked when pricing, as for any pipeline.
+
 ## Results and explain
 
 Every price comes back as a `PriceWaterfall::Result`: the final `cents`, one `Entry` per step
