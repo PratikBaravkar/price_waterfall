@@ -46,14 +46,14 @@ module PriceWaterfall
 
       # @api private
       def compile_at(data, at, sources, operators, depth)
-        raise ConfigurationError, "#{at}: must be a Hash, got #{data.inspect}" unless data.is_a?(Hash)
+        raise ConfigurationError, "#{at}: must be a Hash, got #{Reason.show(data)}" unless data.is_a?(Hash)
         raise ConfigurationError, "#{at}: conditions nest more than #{MAX_DEPTH} levels deep" if depth > MAX_DEPTH
 
         keys = Keys.read(data, KEYS, at)
         group = keys.keys & GROUPS
         return compile_group(group.first, keys, at, depth + 1, sources:, operators:) unless group.empty?
 
-        compile_test(keys, data, at, sources:, operators:)
+        compile_test(keys, at, sources:, operators:)
       end
 
       # @api private
@@ -70,7 +70,7 @@ module PriceWaterfall
       # @api private
       def compile_list(list, at, depth, sources:, operators:)
         unless list.is_a?(Array) && !list.empty?
-          raise ConfigurationError, "#{at}: must be a non-empty list of conditions, got #{list.inspect}"
+          raise ConfigurationError, "#{at}: must be a non-empty list of conditions, got #{Reason.show(list)}"
         end
 
         list.each_with_index.map do |condition, index|
@@ -79,24 +79,15 @@ module PriceWaterfall
       end
 
       # @api private
-      def compile_test(keys, data, at, sources:, operators:)
+      def compile_test(keys, at, sources:, operators:)
         operator = single_operator(keys, at)
-        value = tested_value(keys, data, at, sources)
+        value = Resolver.describe(keys.slice(*Resolver::VALUE_KEYS), sources:, at:)
         if operator == :op
           arg = Resolver.nested(keys[:arg], sources:, at: "#{at}.arg")
           return Custom.new(value, keys[:op], arg, operators, at:)
         end
 
         Comparison.new(value, operator, operand(operator, keys[operator], "#{at}.#{operator}", sources))
-      end
-
-      # @api private
-      # Checked here rather than left to {Resolver.describe}, so the error shows the whole condition.
-      def tested_value(keys, data, at, sources)
-        value = keys.slice(*Resolver::VALUE_KEYS)
-        return Resolver.describe(value, sources:, at:) if (value.keys - [:key]).size == 1
-
-        raise ConfigurationError, "#{at}: needs exactly one of item, ctx, source or value to test, got #{data.inspect}"
       end
 
       # @api private
@@ -115,7 +106,7 @@ module PriceWaterfall
       def operand(operator, data, at, sources)
         case operator
         when :present, :blank
-          raise ConfigurationError, "#{at}: must be true, got #{data.inspect}" unless data == true
+          raise ConfigurationError, "#{at}: must be true, got #{Reason.show(data)}" unless data == true
 
           Values::Literal.new(true)
         when :in, :not_in then list(operator, data, at, sources, size: nil)
@@ -152,7 +143,7 @@ module PriceWaterfall
         return data.to_a if data.is_a?(Set) && size.nil?
         return data if data.is_a?(Array) && (size.nil? || data.size == size)
 
-        raise ConfigurationError, "#{at}: must be a list#{" of #{size} values" if size}, got #{data.inspect}"
+        raise ConfigurationError, "#{at}: must be a list#{" of #{size} values" if size}, got #{Reason.show(data)}"
       end
 
       # @api private
@@ -162,7 +153,7 @@ module PriceWaterfall
         return bounds if Comparison.order(*bounds.value)&.<=(0)
 
         raise ConfigurationError, "#{at}: must be [low, high], two numbers or two times with low <= high, " \
-                                  "got #{data.inspect}"
+                                  "got #{Reason.show(data)}"
       end
 
       # @api private
@@ -181,10 +172,10 @@ module PriceWaterfall
 
         Timestamp.date_like?(data) ? Timestamp.parse(data) : Number.parse(data, at)
       rescue ArgumentError, InvalidAmount
-        raise ConfigurationError, "#{at}: must be a number, a Time or #{Timestamp::FORMAT}, got #{data.inspect}" \
+        raise ConfigurationError, "#{at}: must be a number, a Time or #{Timestamp::FORMAT}, got #{Reason.show(data)}" \
                                   "#{Timestamp.hint(data)}"
       end
-      private_class_method :compile_at, :compile_group, :compile_list, :compile_test, :tested_value, :single_operator,
+      private_class_method :compile_at, :compile_group, :compile_list, :compile_test, :single_operator,
                            :operand, :list, :literal_list, :listed, :range, :entry, :ordered
     end
   end

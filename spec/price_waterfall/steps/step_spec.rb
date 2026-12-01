@@ -129,6 +129,13 @@ RSpec.describe PriceWaterfall::Steps::Step do
           .to raise_error(PriceWaterfall::ConfigurationError, /\APriceWaterfall::Steps::Round: unknown keyword: :nope/)
       end
 
+      it "names the step as it would be built, in UTF-8, so error.step matches the step's name" do
+        name = PriceWaterfall::Steps::Amount.new("café".b, 5).name
+        expect { PriceWaterfall::Steps::Amount.new("café".b, 5, cpa: true) }
+          .to raise_error(an_instance_of(PriceWaterfall::ConfigurationError)
+            .and(having_attributes(step: name, message: "step :café: unknown keyword: :cpa")))
+      end
+
       it "names the class when the name itself can't be read" do
         expect { PriceWaterfall::Steps::Amount.new("bad\xFF", 5, cpa: true) }
           .to raise_error(PriceWaterfall::ConfigurationError, /\APriceWaterfall::Steps::Amount: unknown keyword/)

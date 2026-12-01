@@ -29,7 +29,7 @@ module PriceWaterfall
 
           callable ||= block
           unless callable.respond_to?(:call)
-            raise ConfigurationError, "needs a block or callable, got #{callable.inspect}"
+            raise ConfigurationError, "needs a block or callable, got #{Conditions::Reason.show(callable)}"
           end
 
           Resolver.check_arity!(callable, 3, "(cents, item, ctx)")
@@ -43,7 +43,7 @@ module PriceWaterfall
         result = invoke(callable, cents, item, ctx)
         return result if result.is_a?(Array) && result.size == 2 && result.last.is_a?(String)
 
-        raise InvalidAmount, "must return [Integer cents, String note], got #{result.inspect}"
+        raise InvalidAmount, "must return [Integer cents, String note], got #{Conditions::Reason.show(result)}"
       end
     end
   end
