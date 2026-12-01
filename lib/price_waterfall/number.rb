@@ -77,7 +77,7 @@ module PriceWaterfall
       return format(decimal.to_r) if decimal.precision <= MAX_DIGITS
 
       float = decimal.to_f
-      float.finite? && !float.zero? ? "~#{float}" : "~1e#{decimal.exponent - 1}"
+      float.finite? && !float.zero? ? "~#{float}" : "~1e#{power_of_ten(decimal)}"
     end
 
     # @param number [Integer, Rational]
@@ -93,12 +93,21 @@ module PriceWaterfall
     def huge?(number) = number.numerator >= TOO_LONG || number.denominator >= TOO_LONG
 
     # @api private
-    # Works from the sizes alone, so it is quick however big +number+ is.
+    # A BigDecimal is 0.d1d2... * 10**exponent, so the power of ten nearest it is read from its
+    # leading digits, as {approximate} reads it from a Rational.
+    def power_of_ten(decimal)
+      lead = decimal.split[1][0, 17]
+      (Math.log10(Integer(lead, 10)) - lead.length + decimal.exponent).round
+    end
+
+    # @api private
+    # Beyond a Float, writes the power of ten nearest +number+ ({format_decimal} writes a BigDecimal
+    # the same way). +Math.log10+ reads an Integer of any size exactly and quickly.
     def approximate(number)
       float = number.to_f
       return "~#{float}" if float.finite? && !float.zero?
 
-      "~1e#{((number.numerator.bit_length - number.denominator.bit_length) * Math.log10(2)).round}"
+      "~1e#{(Math.log10(number.numerator) - Math.log10(number.denominator)).round}"
     end
 
     # @api private
@@ -134,7 +143,7 @@ module PriceWaterfall
     def invalid(value, label)
       raise InvalidAmount, "#{label} must be a number, got #{value.class} #{Conditions::Reason.show(value)}"
     end
-    private_class_method :huge?, :approximate, :from_number, :from_string, :decimal_too_long?, :too_long,
+    private_class_method :huge?, :approximate, :power_of_ten, :from_number, :from_string, :decimal_too_long?, :too_long,
                          :invalid
   end
 end
