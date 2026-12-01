@@ -73,8 +73,8 @@
   (`condition.all[0]: unknown key "equals"`), including for callable conditions.
 - Time windows: `starts_at:` / `ends_at:` on every step except `Base` (`TimeWindow`), ISO-8601 with
   a time and a zone (`Z`, `+05:30`, `+0530` or `+05`) or `Time` (`PriceWaterfall::Timestamp`); any other value, such as `false`, and dates that
-  don't exist (`2026-02-30`) are rejected. "Now" is `ctx[:now]`, which must be a `Time` (a String
-  raises, so request data can't move the clock), otherwise `clock:` (default `Time.now`, checked
+  don't exist (`2026-02-30`) are rejected. "Now" is the `now:` argument of the call, which must be a
+  `Time` (a String raises), otherwise `clock:` (default `Time.now`, checked
   even without a window). Skip notes
   `skipped (not active: starts ...)` / `skipped (expired ...)`.
 - README sections for steps, value sources, conditions in data and time windows; every README
@@ -141,3 +141,28 @@
   `:rounding` kept for the rounding step, which must be last), frozen, and
   `call(item, ctx)` returns a `Result` with its `version`. `Pipeline.new(steps, version:)` builds
   one from steps directly.
+- Error messages write the values they show as trace notes do (`Reason.show`): briefly, a Hash
+  by its size, other objects by class, numbers as decimals (`got 100.5`, not `got (201/2)`), so a
+  large or personal value in a config or in request data isn't written out in full. A value or
+  condition that names none, or several, of `item`, `ctx`, `source` and `value` lists the ones it
+  found (`got item, ctx`, `got none`). An unknown or missing keyword names the step as it would
+  be built, in UTF-8, so `error.step` matches the step's name. A number too big for a Float is
+  written as the power of ten nearest it, the same for a BigDecimal as for an Integer or Rational.
+- "Now" is an argument: `pipeline.call(item, ctx, now:)` and `step.call(cents, item, ctx, now:)`.
+  The context is no longer read for it, so request data can't move the clock. A pipeline call
+  reads "now" once (the argument, or each clock asked once), so every step sees the same moment
+  and two promotions ending at midnight agree on which side of it a quote is.
+- Registered sources and operators run once per step for the same inputs (compared by identity),
+  so a skipped step's note doesn't call them again; the next step calls them afresh, so it sees a
+  change an earlier step made to the item or context. A Ruby callable inside a description is
+  still called again for a note.
+- `define(hide_values: true)` / `Pipeline.new(steps, hide_values: true)` writes condition reasons
+  without the values read (`item.qty < ctx.min_qty`), for stored results that must not hold
+  customer data; values written in the rules still show, and step notes keep the prices,
+  percentages and quantities they apply. A step called with its own `now:` inside a pipeline
+  keeps the setting. A list operand is named by its entries (`[ctx.lo, 9]`).
+- `Entry#skipped?` (stored by `to_h` as `skipped`, `false` when a stored row has none): whether
+  the step left the price as it was because it didn't apply, by its time window, condition or
+  `skip_if`, or with nothing to apply (no value, a share that rounds to 0 cents, an override with
+  no price). Recorded by the step, so callers don't read notes to find skipped steps. An entry
+  can't be skipped and change the price.

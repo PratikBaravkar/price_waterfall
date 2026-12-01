@@ -171,10 +171,12 @@ PriceWaterfall::Resolver.build({ "value" => { "min" => 1 } }).call({}, {}) # => 
 - A source is a callable `(item, ctx)` passed in `sources:`. Data can only name sources you
   registered, and an unknown name is rejected when the step is built, as is a name registered
   twice (`"vip"` and `:vip`).
-- Keep sources and operators cheap and free of side effects: when a data condition skips a step,
-  it runs once more to write the note, so a source that queries a database runs twice for that
-  step. If that second run gives a different answer or raises, the step still skips, with the
-  note `skipped (condition)` or `skipped (skip_if)`.
+- **Sources and operators run once per step.** Within a step, a source runs once for the item and
+  context, and an operator once for each value and argument it is given, so writing a skipped
+  step's note doesn't call them again. The next step calls them afresh and sees any change an
+  earlier step made to the item or context. Keep them free of side effects all the same. A Ruby callable inside a description (such as a `key:` lambda) is called again to
+  write a skipped step's note; if it then gives a different answer or raises, the step still
+  skips, with the note `skipped (condition)` or `skipped (skip_if)`.
 
 > **Build `item` and `ctx` yourself.** Data paths and conditions read whatever these Hashes
 > contain, so never pass request params straight in (`ctx = params.to_h`): a customer could add
@@ -218,9 +220,13 @@ black_friday.call(1000, { category: "hats" }, { customer: { group: "retail" } })
   `true`, `false`, `nil`), cut to 40 characters. Numbers are written as decimals (`12.5`, as
   conditions parse them) and times in ISO-8601, like the other notes; a list shows its first three entries and a count,
   a Hash only its size, and any other object only its class (`#<User>`), never its attributes.
-  Strings such as an email address can still appear. Treat `explain` as
-  internal, and if you store `to_h` (an audit trail), avoid testing personal data in data
-  conditions or keep those results under the same rules as the data itself.
+  Strings such as an email address can still appear. Treat `explain` as internal. If you store
+  `to_h` (an audit trail) where customer data must not go, define the pipeline with
+  `hide_values: true`: reasons then name what was read, not its value
+  (`skipped (condition: ctx.customer.email is not staff "example.com")`,
+  `item.qty < ctx.min_qty`); values written in the rules themselves still show. This covers
+  condition reasons only: step notes keep the prices, percentages and quantities they apply
+  (`-460 (10%)`, `skipped (qty 4 below 10)`), as they are the trace itself.
 
 - **No type guessing.** Values are compared as they are: `"10"` is not `10`, and a comparison that
   can't be made (`nil >= 10`, `"12" >= 10`, or an object whose `==` raises) is false, never an
@@ -259,25 +265,30 @@ a date that doesn't exist (`"2026-02-30T00:00:00Z"`) is rejected. Outside the wi
 ```ruby
 sale = PriceWaterfall::Steps::Percent.new(:black_friday, 20,
                                           starts_at: "2026-11-27T00:00:00Z", ends_at: "2026-12-01T00:00:00Z")
-sale.call(1000, {}, { now: Time.utc(2026, 11, 28) }) # => [800, "-200 (20%)"]
-sale.call(1000, {}, { now: Time.utc(2026, 11, 1) })  # => [1000, "skipped (not active: starts 2026-11-27T00:00:00Z)"]
-sale.call(1000, {}, { now: Time.utc(2026, 12, 1) })  # => [1000, "skipped (expired 2026-12-01T00:00:00Z)"]
+sale.call(1000, {}, {}, now: Time.utc(2026, 11, 28)) # => [800, "-200 (20%)"]
+sale.call(1000, {}, {}, now: Time.utc(2026, 11, 1))  # => [1000, "skipped (not active: starts 2026-11-27T00:00:00Z)"]
+sale.call(1000, {}, {}, now: Time.utc(2026, 12, 1))  # => [1000, "skipped (expired 2026-12-01T00:00:00Z)"]
 ```
 
-"Now" is `ctx[:now]` (or `ctx["now"]`) when the context is a Hash that has it, so a preview or a
-test can price "as of" any moment. It must be a `Time`: a String raises `InvalidAmount`, so a
-customer can't move the clock through request data. Parse it yourself for a preview
-(`now: Time.iso8601(params[:as_of])`, after checking the user may preview). A context that isn't a
-Hash is never read for "now".
+"Now" is the `now:` given to the call (`pricing.call(item, ctx, now:)` for a
+[pipeline](#pipelines)), so a preview or a test can price "as of" any moment. It must be a `Time`:
+a String raises `InvalidAmount`. The context is never read for "now", so a customer can't move
+the clock through request data; parse it yourself for a preview
+(`now: Time.iso8601(params[:as_of])`, after checking the user may preview).
 Otherwise it comes from `clock:` (a callable with no arguments), which defaults to `Time.now`.
 `clock:` is checked even on a step without a window.
+
+**One moment per call.** A pipeline reads "now" once for the whole call: every step sees the
+moment given, or else each clock is asked once. Two promotions that end at midnight can't see
+different sides of it, so a quote never gets half a bundle.
 
 ## Pipelines
 
 `PriceWaterfall.define` builds a pipeline from a small DSL, one method per step type, in the order
 the steps run. It checks everything once and returns a frozen `PriceWaterfall::Pipeline`, so define
 it once (a constant is fine) and share it across threads; `call(item, ctx)` prices one item and
-returns a [`Result`](#results-and-explain).
+returns a [`Result`](#results-and-explain). `call(item, ctx, now: time)` prices it as of `time`
+for [time windows](#time-windows); otherwise the clock is asked once for the whole call.
 
 ```ruby
 pricing = PriceWaterfall.define(version: "2026-11-05") do
@@ -312,6 +323,8 @@ pricing.names  # => [:base, :contract, :customer_tier, :loyalty, :volume, :min_m
 - **`if:` / `unless:`** take the same forms as a step's `condition:` / `skip_if:`: a callable,
   a [data condition](#conditions-in-data), `true` or `false`. `starts_at:` and `ends_at:` limit a
   step to a [time window](#time-windows).
+- **`hide_values: true`** writes condition reasons without the values they read, for results you
+  store (see [Conditions in data](#conditions-in-data)).
 - **Shared settings**: `define(sources:, operators:, clock:)` passes them to every step, so data
   inputs and conditions can name your sources and operators. A step's own `sources:` or
   `operators:` are added to the shared ones, replacing any with the same name; a step's own
@@ -341,22 +354,24 @@ PriceWaterfall.define { base(100) && percent(:promo) } # raises PriceWaterfall::
 ## Results and explain
 
 Every price comes back as a `PriceWaterfall::Result`: the final `cents`, one `Entry` per step
-(name, price before and after, the change, and the note), and the `version` of the rules that
+(name, price before and after, the change, the note, and whether it was skipped), and the
+`version` of the rules that
 produced it. A [pipeline](#pipelines) builds it for you; it can also be built from entries directly:
 
 ```ruby
-entry = ->(step, before, after, note) { PriceWaterfall::Entry.new(step:, before:, after:, note:) }
+entry = ->(step, before, after, note, skipped = false) { PriceWaterfall::Entry.new(step:, before:, after:, note:, skipped:) }
 result = PriceWaterfall::Result.new(
   entries: [entry.(:base, 0, 4599, "base"),
             entry.(:customer_tier, 4599, 4139, "-460 (10%)"),
-            entry.(:volume, 4139, 4139, "skipped (condition: item.qty 4 < 10)"),
+            entry.(:volume, 4139, 4139, "skipped (condition: item.qty 4 < 10)", true),
             entry.(:rounding, 4139, 4140, "half_up to 5")],
   version: "2026-11-01"
 )
 result.cents                   # => 4140
 result.entries[1].delta        # => -460
+result.entries.select(&:skipped?).map(&:step) # => [:volume]
 result.explain.lines.first     # => "base               4599  base\n"
-result.to_h[:entries].first    # => { step: :base, before: 0, after: 4599, delta: 4599, note: "base" }
+result.to_h[:entries].first    # => { step: :base, before: 0, after: 4599, delta: 4599, note: "base", skipped: false }
 
 require "json"
 stored = JSON.generate(result.to_h)
@@ -372,6 +387,11 @@ volume             4139  skipped (condition: item.qty 4 < 10)
 rounding           4140  half_up to 5
 ```
 
+- **`skipped?`** says a step left the price as it was because it didn't apply: outside its time
+  window, by its condition or `skip_if`, or with nothing to apply (no value, a share that rounds to
+  0 cents, an override with no price). Each step records it, so find the promotions a line didn't
+  get with `entries.select(&:skipped?)` rather than by reading notes. A stored entry can't be
+  skipped and change the price.
 - **`version`** is any String your app chooses (a date, a git sha, a database row id), so a stored
   price can be traced back to the rules that made it.
 - **`to_h`** gives `cents`, `version` and every entry as plain values, ready to store as JSON for an

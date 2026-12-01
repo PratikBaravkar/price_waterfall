@@ -12,9 +12,9 @@ module PriceWaterfall
 
       def apply(cents, item, ctx)
         pct = value(item, ctx)
-        return [cents, "skipped (no percentage)"] if pct.nil? || pct.zero?
+        return skip(cents, "no percentage") if pct.nil? || pct.zero?
 
-        Percentage.adjust(cents, pct, increase: increase?)
+        adjusted(cents, Percentage.adjust(cents, pct, increase: increase?))
       end
 
       def check_value(value) = Percentage.parse(value, max: increase? ? nil : 100)

@@ -37,11 +37,12 @@ module PriceWaterfall
     def validate!(mode, to)
       normalized = normalize_mode(mode)
       unless normalized
-        raise ConfigurationError, "unknown rounding mode #{mode.inspect} (expected one of: #{MODES.join(", ")})"
+        raise ConfigurationError,
+              "unknown rounding mode #{Conditions::Reason.show(mode)} (expected one of: #{MODES.join(", ")})"
       end
       return normalized if to.is_a?(Integer) && to.positive?
 
-      raise ConfigurationError, "rounding to: must be a positive Integer, got #{to.inspect}"
+      raise ConfigurationError, "rounding to: must be a positive Integer, got #{Conditions::Reason.show(to)}"
     end
 
     # Rounds +value+ to a multiple of +to+ using +mode+.
@@ -79,7 +80,7 @@ module PriceWaterfall
     # @raise [InvalidAmount] if +value+ is not an Integer or Rational
     def round(value, mode, to)
       unless value.is_a?(Integer) || value.is_a?(Rational)
-        raise InvalidAmount, "amount must be Integer cents or a Rational, got #{value.class} #{value.inspect}"
+        raise InvalidAmount, "amount must be Integer cents or a Rational, got #{value.class} #{Conditions::Reason.show(value)}"
       end
 
       ROUNDERS.fetch(mode).call(Rational(value) / to) * to

@@ -64,7 +64,8 @@ module PriceWaterfall
       keys = Keys.read(data, VALUE_KEYS, at)
       roots = keys.keys - [:key]
       unless roots.size == 1
-        raise ConfigurationError, "#{at}: needs exactly one of item, ctx, source or value, got #{data.inspect}"
+        raise ConfigurationError,
+              "#{at}: needs exactly one of item, ctx, source or value, got #{roots.empty? ? "none" : roots.join(", ")}"
       end
 
       root = roots.first

@@ -25,7 +25,9 @@ module PriceWaterfall
       def initialize(name, input, cap: true, **)
         super(name, input, **)
         configure do
-          raise ConfigurationError, "cap: must be true or false, got #{cap.inspect}" unless [true, false].include?(cap)
+          next if [true, false].include?(cap)
+
+          raise ConfigurationError, "cap: must be true or false, got #{Conditions::Reason.show(cap)}"
         end
         @cap = cap
       end
@@ -34,10 +36,10 @@ module PriceWaterfall
 
       def apply(cents, item, ctx)
         off = value(item, ctx)
-        return [cents, "skipped (no amount)"] if off.nil? || off.zero?
+        return skip(cents, "no amount") if off.nil? || off.zero?
         return [cents - off, "-#{off} (fixed)"] if off <= cents
         raise InvalidAmount, "amount #{off} is more than the price #{cents} (cap: false)" unless cap
-        return [cents, "skipped (price is 0)"] if cents.zero?
+        return skip(cents, "price is 0") if cents.zero?
 
         [0, "-#{cents} (fixed #{off}, capped at price)"]
       end
