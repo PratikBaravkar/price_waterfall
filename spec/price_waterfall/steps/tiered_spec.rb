@@ -6,7 +6,8 @@ RSpec.describe PriceWaterfall::Steps::Tiered do
   context "with invalid tiers" do
     it "rejects an empty Hash" do
       expect { described_class.new(:volume, {}, quantity: 1) }
-        .to raise_error(PriceWaterfall::ConfigurationError, "step :volume: tiers must be a non-empty Hash, got {}")
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        "step :volume: tiers must be a non-empty Hash, got {0 keys}")
     end
 
     it "rejects tiers that are not a Hash" do

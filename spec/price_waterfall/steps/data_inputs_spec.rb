@@ -9,7 +9,8 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
                                               { "ctx" => "customer.group", "not_eq" => "staff" }] },
                        starts_at: "2026-11-27T00:00:00Z", ends_at: "2026-12-01T00:00:00Z")
   end
-  let(:shopper) { { customer: { group: "retail" }, now: Time.utc(2026, 11, 28) } }
+  let(:shopper) { { customer: { group: "retail" } } }
+  let(:sale_day) { Time.utc(2026, 11, 28) }
 
   describe "values" do
     it "reads an override from the context by the item's SKU" do
@@ -112,11 +113,11 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
 
   describe "data conditions" do
     it "applies the discount when the condition holds" do
-      expect(black_friday.call(1000, { category: "shoes" }, shopper)).to eq([800, "-200 (20%)"])
+      expect(black_friday.call(1000, { category: "shoes" }, shopper, now: sale_day)).to eq([800, "-200 (20%)"])
     end
 
     it "skips when the condition does not hold" do
-      expect(black_friday.call(1000, { category: "hats" }, shopper))
+      expect(black_friday.call(1000, { category: "hats" }, shopper, now: sale_day))
         .to eq([1000, 'skipped (condition: item.category "hats" not in ["apparel", "shoes"])'])
     end
 
@@ -168,18 +169,30 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
         .to eq([1000, "skipped (condition: item.o #<BasicObject> != 1)"])
     end
 
-    it "still skips when a source raises while the note is written" do
-      answers = [0]
-      once = ->(_item, _ctx) { answers.shift || raise("no") }
+    it "calls a registered source once, so writing the note doesn't call it again" do
+      once = CallCounter.new(0)
       step = steps::Percent.new(:p, 10, condition: { source: "once", eq: 1 }, sources: { once: })
-      expect(step.call(1000, {}, {})).to eq([1000, "skipped (condition)"])
+      expect([step.call(1000, {}, {}), once.calls]).to eq([[1000, "skipped (condition: source once 0 != 1)"], 1])
     end
 
-    it "notes a skip without a reason when a source gives a different answer the second time" do
-      answers = [false, true]
-      step = steps::Percent.new(:promo, 10, condition: { source: "flaky", eq: true },
-                                            sources: { flaky: ->(_item, _ctx) { answers.shift } })
-      expect(step.call(1000, {}, {})).to eq([1000, "skipped (condition)"])
+    it "calls a registered operator once for the same value and argument" do
+      vip = CallCounter.new(false)
+      step = steps::Percent.new(:vip, 5, condition: { ctx: "customer", op: "is_vip" }, operators: { is_vip: vip })
+      expect([step.call(1000, {}, { customer: {} }), vip.calls])
+        .to eq([[1000, "skipped (condition: ctx.customer {0 keys} is not is_vip)"], 1])
+    end
+
+    it "still skips when a Ruby callable in the condition raises while the note is written" do
+      answers = [10]
+      operand = ->(_item, _ctx) { answers.shift || raise("no") }
+      step = steps::Percent.new(:p, 10, condition: { item: "qty", gte: operand })
+      expect(step.call(1000, { qty: 4 }, {})).to eq([1000, "skipped (condition)"])
+    end
+
+    it "notes a skip without a reason when a Ruby callable gives a different answer the second time" do
+      answers = [10, 1]
+      step = steps::Percent.new(:p, 10, condition: { item: "qty", gte: ->(_item, _ctx) { answers.shift } })
+      expect(step.call(1000, { qty: 4 }, {})).to eq([1000, "skipped (condition)"])
     end
 
     it "accepts a data condition for skip_if:" do
@@ -221,26 +234,32 @@ RSpec.describe "Steps with data inputs" do # rubocop:disable RSpec/DescribeClass
 
   describe "time windows" do
     it "skips before the window" do
-      expect(black_friday.call(1000, { category: "shoes" }, shopper.merge(now: Time.utc(2026, 11, 1))))
+      expect(black_friday.call(1000, { category: "shoes" }, shopper, now: Time.utc(2026, 11, 1)))
         .to eq([1000, "skipped (not active: starts 2026-11-27T00:00:00Z)"])
     end
 
     it "skips after the window" do
-      expect(black_friday.call(1000, { category: "shoes" }, shopper.merge(now: Time.utc(2026, 12, 2))))
+      expect(black_friday.call(1000, { category: "shoes" }, shopper, now: Time.utc(2026, 12, 2)))
         .to eq([1000, "skipped (expired 2026-12-01T00:00:00Z)"])
     end
 
     it "rejects a String now, so request params can't move the clock" do
-      expect { black_friday.call(1000, { category: "shoes" }, { "now" => "2026-11-28T00:00:00Z" }) }
-        .to raise_error(PriceWaterfall::InvalidAmount, /\Astep :black_friday: ctx now must be a Time, got String/)
+      expect { black_friday.call(1000, { category: "shoes" }, shopper, now: "2026-11-28T00:00:00Z") }
+        .to raise_error(an_instance_of(PriceWaterfall::InvalidAmount)
+          .and(having_attributes(step: :black_friday, message: /\Astep :black_friday: now must be a Time, got String/)))
+    end
+
+    it "never reads now from the context" do
+      ctx = shopper.merge(now: Time.utc(2026, 11, 1), "now" => Time.utc(2026, 11, 1))
+      expect(black_friday.call(1000, { category: "shoes" }, ctx, now: sale_day)).to eq([800, "-200 (20%)"])
     end
 
     it "checks the window before the condition" do
-      expect(black_friday.call(1000, { category: "hats" }, shopper.merge(now: Time.utc(2026, 11, 1))))
+      expect(black_friday.call(1000, { category: "hats" }, shopper, now: Time.utc(2026, 11, 1)))
         .to eq([1000, "skipped (not active: starts 2026-11-27T00:00:00Z)"])
     end
 
-    it "uses the clock when the context has no now" do
+    it "uses the clock when the call has no now" do
       step = steps::Percent.new(:promo, 10, ends_at: "2026-12-01T00:00:00Z", clock: -> { Time.utc(2027, 1, 1) })
       expect(step.call(1000, {}, {})).to eq([1000, "skipped (expired 2026-12-01T00:00:00Z)"])
     end

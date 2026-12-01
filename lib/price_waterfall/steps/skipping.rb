@@ -10,11 +10,12 @@ module PriceWaterfall
 
       # @return [String, nil] why the step is skipped, or +nil+ when it runs
       def skip_note(item, ctx)
-        window_note(ctx) || condition_note(item, ctx)
+        window_note || condition_note(item, ctx)
       end
 
-      def window_note(ctx)
-        window&.skip_note(window.now_from(ctx) || invoke(window.clock))
+      # "Now" comes from the run (see {Run#time}), so every step in it sees the same moment.
+      def window_note
+        window&.skip_note(Run.current.time(window.clock) { invoke(window.clock) })
       end
 
       def condition_note(item, ctx)

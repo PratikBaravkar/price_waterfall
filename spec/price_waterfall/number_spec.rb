@@ -135,4 +135,22 @@ RSpec.describe PriceWaterfall::Number do
       expect(described_class.format(Rational(1, 3))).to eq("0.3333333333333333")
     end
   end
+
+  describe ".format_decimal" do
+    let(:values) { %w[9.9e1000000 1e1000000 1.2e300000 3.16e-2000 3.17e-2000 5e-2000].map { |text| BigDecimal(text) } }
+
+    it "writes a huge or tiny BigDecimal as the power of ten nearest it" do
+      expect(values.map { |value| described_class.format_decimal(value) })
+        .to eq(%w[~1e1000001 ~1e1000000 ~1e300000 ~1e-2000 ~1e-1999 ~1e-1999])
+    end
+
+    it "writes a tiny negative Rational without failing" do
+      expect(described_class.format(Rational(-1, 10**400))).to eq("~1e-400")
+    end
+
+    it "writes it as .format writes the same value as a Rational" do
+      expect(values.map { |value| described_class.format(value.to_r) })
+        .to eq(values.map { |value| described_class.format_decimal(value) })
+    end
+  end
 end

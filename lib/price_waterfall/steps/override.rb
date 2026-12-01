@@ -12,7 +12,7 @@ module PriceWaterfall
 
       def apply(cents, item, ctx)
         price = value(item, ctx)
-        return [cents, "no override"] if price.nil?
+        return [cents, "no override", true] if price.nil?
 
         [price, "override (was #{cents})"]
       end

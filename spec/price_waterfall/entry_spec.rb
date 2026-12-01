@@ -24,7 +24,8 @@ RSpec.describe PriceWaterfall::Entry do
   end
 
   it "includes the delta in to_h" do
-    expect(entry.to_h).to eq({ step: :customer_tier, before: 4599, after: 4139, delta: -460, note: "-460 (10%)" })
+    expect(entry.to_h)
+      .to eq({ step: :customer_tier, before: 4599, after: 4139, delta: -460, note: "-460 (10%)", skipped: false })
   end
 
   it "is frozen, with a frozen note" do
@@ -116,7 +117,8 @@ RSpec.describe PriceWaterfall::Entry do
 
     it "rejects changing delta, which is worked out" do
       expect { entry.with(delta: 5) }
-        .to raise_error(PriceWaterfall::InvalidAmount, "entry can't change delta; change step, before, after or note")
+        .to raise_error(PriceWaterfall::InvalidAmount,
+                        "entry can't change delta; change step, before, after, note or skipped")
     end
 
     it "rejects a step name with an invalid encoding, as steps do" do
@@ -150,6 +152,44 @@ RSpec.describe PriceWaterfall::Entry do
 
     it "validates with too" do
       expect { entry.with(after: -5) }.to raise_error(PriceWaterfall::InvalidAmount)
+    end
+  end
+
+  describe "skipped" do
+    let(:skipped) do
+      described_class.new(step: :volume, before: 4139, after: 4139, note: "skipped (x)", skipped: true)
+    end
+
+    it "is false unless given" do
+      expect(entry.skipped?).to be(false)
+    end
+
+    it "is kept, and compared" do
+      expect([skipped.skipped?, skipped == skipped.with(skipped: false)]).to eq([true, false])
+    end
+
+    it "is read back from to_h" do
+      expect(described_class.from_h(JSON.parse(JSON.generate(skipped.to_h)))).to eq(skipped)
+    end
+
+    it "is false for a stored entry without it" do
+      expect(described_class.from_h({ step: "base", before: 0, after: 5, note: "base" }).skipped?).to be(false)
+    end
+
+    it "must be true or false" do
+      expect { entry.with(skipped: "yes") }
+        .to raise_error(PriceWaterfall::InvalidAmount, 'entry :customer_tier skipped must be true or false, got "yes"')
+    end
+
+    it "can't be true for a step that changed the price" do
+      expect { entry.with(skipped: true) }
+        .to raise_error(PriceWaterfall::InvalidAmount, "entry :customer_tier is skipped but changed the price by -460")
+    end
+
+    it "names the stored entry that is wrong" do
+      stored = { entries: [{ step: "base", before: 0, after: 5, note: "base", skipped: true }] }
+      expect { PriceWaterfall::Result.from_h(stored) }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Aresult\.entries\[0\]: entry :base is skipped but changed/)
     end
   end
 end

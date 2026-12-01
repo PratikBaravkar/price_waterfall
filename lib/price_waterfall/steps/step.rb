@@ -49,13 +49,13 @@ module PriceWaterfall
         private
 
         # Anything raised inside +initialize+ is already a ConfigurationError, so an ArgumentError
-        # here means the arguments didn't fit the signature.
+        # here means the arguments didn't fit the signature. The step is named as it would have
+        # been built ({StepName.utf8}), so +error.step+ matches; a name that isn't text names the class.
         def signature_error(error, name)
-          named = name.is_a?(Symbol) || name.is_a?(String)
-          label = named ? "step #{name.to_sym.inspect}" : to_s
-          ConfigurationError.new("#{label}: #{error.message}", step: named ? name.to_sym : nil)
-        rescue StandardError
-          ConfigurationError.new("#{self}: #{error.message}")
+          text = StepName.utf8(name)
+          return ConfigurationError.new("#{self}: #{error.message}") if text.nil?
+
+          ConfigurationError.new("step #{text.to_sym.inspect}: #{error.message}", step: text.to_sym)
         end
 
         # Marks the class as abstract. Not inherited, so subclasses can be built.
@@ -73,7 +73,7 @@ module PriceWaterfall
       # @param starts_at [Time, String, nil] the step is skipped before this; see {TimeWindow}
       # @param ends_at [Time, String, nil] the step is skipped from this on; see {TimeWindow}
       # @param clock [#call, nil] callable with no arguments returning the current Time, used when
-      #   the context has no +:now+; defaults to +Time.now+
+      #   the call is given no +now:+; defaults to +Time.now+
       # @param sources [Hash{Symbol, String => #call}] value sources that data may name with
       #   +{ source: "name" }+, each a callable +(item, ctx)+
       # @param operators [Hash{Symbol, String => #call}] operators that data conditions may name
@@ -97,18 +97,36 @@ module PriceWaterfall
       # @param cents [Integer] price before this step
       # @param item [Object] the item being priced, passed to callables
       # @param ctx [Object] the pricing context, passed to callables
+      # @param now [Time, nil] the moment to price at, for a time window; +nil+ asks the clock.
+      #   Inside a {Pipeline} (or another step's call) the run's moment is used unless one is given;
+      #   a step given its own moment still writes reasons as the pipeline does (+hide_values+).
       # @return [Array(Integer, String)] price after this step and the frozen trace note
-      # @raise [InvalidAmount] if the price going in or out, or a value from user code, is not
-      #   allowed, or the step's own checks fail unexpectedly; the message names the step
+      # @raise [InvalidAmount] if the price going in or out, a value from user code, or +now+ is
+      #   not allowed, or the step's own checks fail unexpectedly; the message names the step
       # @raise [StepError] if user code raises anything, even one of the gem's own errors; the
       #   original exception is the +cause+
-      def call(cents, item, ctx)
+      def call(cents, item, ctx, now: nil)
+        return evaluate(cents, item, ctx).first(2) if nil.equal?(now) && Run.current
+
+        Run.start(now:, hide_values: Run.hiding_values?) { evaluate(cents, item, ctx).first(2) }
+      rescue InvalidAmount => e
+        raise if e.step
+
+        raise InvalidAmount.new("step #{name.inspect}: #{e.message}", step: name)
+      end
+
+      # @api private
+      # Runs the step inside the current {Run}, which {Pipeline#call} or {#call} has started.
+      # @return [Array(Integer, String, Boolean)] as {#call}, and whether the step was skipped (see
+      #   {Entry#skipped?})
+      # @raise (see #call)
+      def evaluate(cents, item, ctx)
+        Run.current.next_step
         input!(cents)
         note = skip_note(item, ctx)
-        return [cents, note] if note
+        return [cents, note, true] if note
 
-        after, note = apply(cents, item, ctx)
-        [cents!(after, "result"), note.frozen? ? note : note.dup.freeze]
+        applied(apply(cents, item, ctx))
       rescue StepError
         raise
       rescue StandardError => e
@@ -133,7 +151,7 @@ module PriceWaterfall
         return callable_condition(value, label) if value.respond_to?(:call) && condition?(value)
 
         raise ConfigurationError, "#{label}: must be a callable (item, ctx), a condition Hash, true or false, " \
-                                  "got #{value.inspect}"
+                                  "got #{Conditions::Reason.show(value)}"
       end
 
       def condition?(value) = !value.is_a?(Builtin) || value.is_a?(Conditions::Compiled)
@@ -144,10 +162,20 @@ module PriceWaterfall
         raise ConfigurationError, "#{label}: #{e.message}"
       end
 
-      # @return [Array(Integer, String)]
+      # @return [Array(Integer, String), Array(Integer, String, Boolean)] the new price and note, and
+      #   +true+ when the step had nothing to apply (see {#skip})
       def apply(_cents, _item, _ctx)
         raise NotImplementedError, "#{self.class} must implement #apply"
       end
+
+      # @return [Array(Integer, String, Boolean)] what {#apply} gave, checked, with a frozen note
+      def applied((after, note, skipped))
+        [cents!(after, "result"), note.frozen? ? note : note.dup.freeze, skipped == true]
+      end
+
+      # @return [Array(Integer, String, true)] the price unchanged, recorded as skipped:
+      #   +skipped (reason)+
+      def skip(cents, reason) = [cents, "skipped (#{reason})", true]
 
       # Calls a resolver, condition or clock; see {UserCode.invoke}. An error from the gem's own code
       # is left for {#call} to report as InvalidAmount.

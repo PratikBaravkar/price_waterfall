@@ -20,6 +20,9 @@ module PriceWaterfall
       # @param ctx [Object]
       # @return [Array] each entry resolved
       def call(item, ctx) = entries.map { |entry| entry.call(item, ctx) }
+
+      # @return [String] how a trace names the list: its entries' labels, +[ctx.lo, 10]+
+      def label = "[#{entries.map { |entry| Conditions::Reason.label(entry) }.join(", ")}]"
     end
   end
 end

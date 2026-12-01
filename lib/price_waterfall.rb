@@ -11,6 +11,7 @@ require_relative "price_waterfall/percentage"
 require_relative "price_waterfall/keys"
 require_relative "price_waterfall/step_name"
 require_relative "price_waterfall/user_code"
+require_relative "price_waterfall/run"
 require_relative "price_waterfall/registered"
 require_relative "price_waterfall/timestamp"
 require_relative "price_waterfall/values/literal"
@@ -58,6 +59,7 @@ module PriceWaterfall
   # @param sources [Hash{Symbol, String => #call}] value sources that data inputs may name
   # @param operators [Hash{Symbol, String => #call}] operators that data conditions may name
   # @param clock [#call, nil] clock for time-limited steps; defaults to +Time.now+
+  # @param hide_values [Boolean] write condition reasons without the values read; see {Pipeline#initialize}
   # @yieldparam builder [Builder] when the block takes any parameters (+|p|+, +|*a|+), keeping the
   #   caller's +self+; a block with none runs with the builder as +self+. A block with parameters
   #   must take the builder positionally.
@@ -72,10 +74,10 @@ module PriceWaterfall
   #     rounding :half_up, to: 5
   #   end
   #   pricing.call({ list_price_cents: 4599 }).cents  # => 4140
-  def self.define(version: nil, sources: {}, operators: {}, clock: nil, &block)
+  def self.define(version: nil, sources: {}, operators: {}, clock: nil, hide_values: false, &block)
     Builder.check_block!(block)
     builder = Builder.new(sources:, operators:, clock:)
     block.parameters.empty? ? builder.instance_eval(&block) : yield(builder)
-    Pipeline.new(builder.steps, version:)
+    Pipeline.new(builder.steps, version:, hide_values:)
   end
 end

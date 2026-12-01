@@ -38,6 +38,11 @@ module PriceWaterfall
       # Checks and converts a value from {#resolver}; subclasses override it.
       # @raise [InvalidAmount]
       def check_value(value) = value
+
+      # @param change [Array(Integer, String)] a price and note from {Percentage.adjust}
+      # @return [Array(Integer, String, Boolean)] the change, skipped when the share rounded to 0
+      #   cents and left the price as it was
+      def adjusted(cents, (after, note)) = [after, note, after == cents]
     end
   end
 end
