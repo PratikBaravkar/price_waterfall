@@ -50,8 +50,8 @@ module PriceWaterfall
       Run.start(now:, hide_values:) do
         cents = 0
         entries = steps.map do |step|
-          after, note = step.evaluate(cents, item, ctx)
-          Entry.new(step: step.name, before: cents, after:, note:).tap { cents = after }
+          after, note, skipped = step.evaluate(cents, item, ctx)
+          Entry.new(step: step.name, before: cents, after:, note:, skipped:).tap { cents = after }
         end
         Result.new(entries:, version:)
       end

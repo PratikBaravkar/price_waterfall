@@ -105,9 +105,9 @@ module PriceWaterfall
       # @raise [StepError] if user code raises anything, even one of the gem's own errors; the
       #   original exception is the +cause+
       def call(cents, item, ctx, now: nil)
-        return evaluate(cents, item, ctx) if nil.equal?(now) && Run.current
+        return evaluate(cents, item, ctx).first(2) if nil.equal?(now) && Run.current
 
-        Run.start(now:) { evaluate(cents, item, ctx) }
+        Run.start(now:) { evaluate(cents, item, ctx).first(2) }
       rescue InvalidAmount => e
         raise if e.step
 
@@ -116,15 +116,16 @@ module PriceWaterfall
 
       # @api private
       # Runs the step inside the current {Run}, which {Pipeline#call} or {#call} has started.
-      # @return (see #call)
+      # @return [Array(Integer, String, Boolean)] as {#call}, and whether the step was skipped (see
+      #   {Entry#skipped?})
       # @raise (see #call)
       def evaluate(cents, item, ctx)
         input!(cents)
         note = skip_note(item, ctx)
-        return [cents, note] if note
+        return [cents, note, true] if note
 
-        after, note = apply(cents, item, ctx)
-        [cents!(after, "result"), note.frozen? ? note : note.dup.freeze]
+        after, note, skipped = apply(cents, item, ctx)
+        [cents!(after, "result"), note.frozen? ? note : note.dup.freeze, skipped == true]
       rescue StepError
         raise
       rescue StandardError => e
@@ -160,10 +161,15 @@ module PriceWaterfall
         raise ConfigurationError, "#{label}: #{e.message}"
       end
 
-      # @return [Array(Integer, String)]
+      # @return [Array(Integer, String), Array(Integer, String, Boolean)] the new price and note, and
+      #   +true+ when the step had nothing to apply (see {#skip})
       def apply(_cents, _item, _ctx)
         raise NotImplementedError, "#{self.class} must implement #apply"
       end
+
+      # @return [Array(Integer, String, true)] the price unchanged, recorded as skipped:
+      #   +skipped (reason)+
+      def skip(cents, reason) = [cents, "skipped (#{reason})", true]
 
       # Calls a resolver, condition or clock; see {UserCode.invoke}. An error from the gem's own code
       # is left for {#call} to report as InvalidAmount.

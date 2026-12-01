@@ -102,4 +102,35 @@ RSpec.describe PriceWaterfall::Pipeline do
         .to raise_error(PriceWaterfall::ConfigurationError, 'hide_values: must be true or false, got "yes"')
     end
   end
+
+  describe "#call recording skipped steps" do
+    let(:pricing) do
+      PriceWaterfall.define do
+        base { |item, _ctx| item[:price] }
+        override :contract, { ctx: "contract" }
+        percent :promo, 10, if: { item: "qty", gte: 10 }
+        percent :member, 10, unless: ->(_item, ctx) { ctx[:guest] }
+        percent :sale, 10, ends_at: "2026-11-27T00:00:00Z"
+        amount :coupon, { ctx: "coupon" }
+        tiered :volume, { 50 => 5 }, quantity: { item: "qty" }
+        surcharge :tiny, 1
+        step(:custom) { |cents, _item, _ctx| [cents, "unchanged"] }
+        rounding :half_up, to: 1
+      end
+    end
+
+    def skipped(item, ctx, now: Time.utc(2026, 11, 28))
+      pricing.call(item, ctx, now:).entries.select(&:skipped?).map(&:step)
+    end
+
+    it "marks every step that didn't apply, whatever its note says" do
+      expect(skipped({ price: 40, qty: 4 }, { guest: true }))
+        .to eq(%i[contract promo member sale coupon volume tiny])
+    end
+
+    it "leaves steps that applied, and custom steps, unmarked" do
+      expect(skipped({ price: 4000, qty: 60 }, { contract: 5000, coupon: 100 }, now: Time.utc(2026, 11, 1)))
+        .to eq([])
+    end
+  end
 end

@@ -36,13 +36,13 @@ module PriceWaterfall
 
       def apply(cents, item, ctx)
         qty = value(item, ctx)
-        return [cents, "skipped (no quantity)"] if qty.nil?
+        return skip(cents, "no quantity") if qty.nil?
 
         min, pct = tiers.find { |tier_min, _| qty >= tier_min }
-        return [cents, "skipped (qty #{Number.format(qty)} below #{tiers.last.first})"] if min.nil?
-        return [cents, "skipped (0% at qty >= #{min})"] if pct.zero?
+        return skip(cents, "qty #{Number.format(qty)} below #{tiers.last.first}") if min.nil?
+        return skip(cents, "0% at qty >= #{min}") if pct.zero?
 
-        Percentage.adjust(cents, pct, suffix: " at qty >= #{min}")
+        adjusted(cents, Percentage.adjust(cents, pct, suffix: " at qty >= #{min}"))
       end
 
       def check_value(qty)

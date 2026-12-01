@@ -159,3 +159,8 @@
   without the values read (`item.qty < ctx.min_qty`), for stored results that must not hold
   customer data; values written in the rules still show. A list operand is named by its entries
   (`[ctx.lo, 9]`).
+- `Entry#skipped?` (stored by `to_h` as `skipped`, `false` when a stored row has none): whether
+  the step left the price as it was because it didn't apply, by its time window, condition or
+  `skip_if`, or with nothing to apply (no value, a share that rounds to 0 cents, an override with
+  no price). Recorded by the step, so callers don't read notes to find skipped steps. An entry
+  can't be skipped and change the price.

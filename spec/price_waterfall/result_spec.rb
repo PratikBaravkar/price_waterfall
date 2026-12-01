@@ -126,7 +126,7 @@ RSpec.describe PriceWaterfall::Result do
     it "gives the price, version and every entry, ready to store" do
       expect(result.to_h).to include(cents: 4140, version: "2026-11-01")
         .and include(entries: include({ step: :customer_tier, before: 4599, after: 4139, delta: -460,
-                                        note: "-460 (10%)" }))
+                                        note: "-460 (10%)", skipped: false }))
     end
 
     it "maps with a block, like Hash#to_h" do
@@ -136,7 +136,8 @@ RSpec.describe PriceWaterfall::Result do
     it "round-trips through JSON" do
       require "json"
       expect(JSON.parse(JSON.generate(result.to_h))["entries"].first)
-        .to eq({ "step" => "base", "before" => 0, "after" => 4599, "delta" => 4599, "note" => "base" })
+        .to eq({ "step" => "base", "before" => 0, "after" => 4599, "delta" => 4599, "note" => "base",
+                 "skipped" => false })
     end
   end
 
