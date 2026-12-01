@@ -7,6 +7,7 @@ SimpleCov.start do
 end
 
 require "price_waterfall"
+require_relative "support/call_counter"
 
 RSpec.configure do |config|
   # Enable flags like --only-failures and --next-failure

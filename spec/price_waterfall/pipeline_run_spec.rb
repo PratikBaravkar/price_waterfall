@@ -1,0 +1,105 @@
+# frozen_string_literal: true
+
+# One Pipeline#call is one run: one moment, user code called once, one way of writing reasons.
+RSpec.describe PriceWaterfall::Pipeline do
+  def steps = PriceWaterfall::Steps
+  def midnight = Time.utc(2026, 12, 1)
+
+  describe "#call with time windows" do
+    let(:clock) do
+      times = [midnight - 1, midnight]
+      -> { times.shift || midnight }
+    end
+    let(:bundle) do
+      PriceWaterfall.define(clock:) do
+        base 1000
+        percent :shirt_promo, 10, ends_at: "2026-12-01T00:00:00Z"
+        percent :hat_promo, 10, ends_at: "2026-12-01T00:00:00Z"
+      end
+    end
+
+    it "asks the clock once, so steps that end together agree on which side of the end it is" do
+      expect(bundle.call({}).entries.drop(1).map(&:note)).to eq(["-100 (10%)", "-90 (10%)"])
+    end
+
+    it "prices at the now: given, without asking the clock" do
+      expect(bundle.call({}, {}, now: midnight).entries.drop(1).map(&:note))
+        .to eq(["skipped (expired 2026-12-01T00:00:00Z)"] * 2)
+    end
+
+    it "rejects a now: that is not a Time" do
+      expect { bundle.call({}, {}, now: "2026-11-30T00:00:00Z") }
+        .to raise_error(PriceWaterfall::InvalidAmount, /\Anow must be a Time, got String/)
+    end
+
+    it "gives a step called from inside the run the run's moment" do
+      inner = steps::Percent.new(:inner, 10, ends_at: "2026-12-01T00:00:00Z")
+      nested = steps::Custom.new(:nested) { |cents, item, ctx| inner.call(cents, item, ctx) }
+      expect(described_class.new([steps::Base.new(:base, 1000), nested]).call({}, {}, now: midnight).cents).to eq(1000)
+    end
+  end
+
+  describe "#call with a registered source read by several steps" do
+    let(:tier) { CallCounter.new(10) }
+    let(:pricing) do
+      PriceWaterfall.define(sources: { tier: }) do
+        base 1000
+        percent :first, { source: "tier" }
+        percent :second, { source: "tier" }, if: { source: "tier", gt: 50 }
+      end
+    end
+
+    it "calls it once for all of them" do
+      expect([pricing.call({}).cents, tier.calls]).to eq([900, 1])
+    end
+
+    it "calls it again in the next call" do
+      2.times { pricing.call({}) }
+      expect(tier.calls).to eq(2)
+    end
+  end
+
+  describe "hide_values:" do
+    def rules
+      proc do
+        base 1000
+        percent :volume, 10, if: { item: "qty", gte: { ctx: "min_qty" } }
+        percent :vip, 5, if: { ctx: "customer.email", op: "staff", arg: "example.com" }
+        percent :window, 5, if: { item: "qty", between: [{ ctx: "low" }, 9] }
+        percent :code, 5, if: { ctx: "code", eq: "BF26" }
+      end
+    end
+
+    def notes(hide_values:, item: { qty: 4 })
+      ctx = { min_qty: 10, customer: { email: "pat@example.org" }, low: 5, code: "XMAS" }
+      operators = { staff: ->(email, domain) { email.end_with?("@#{domain}") } }
+      PriceWaterfall.define(hide_values:, operators:, &rules).call(item, ctx).entries.drop(1).map(&:note)
+    end
+
+    it "writes what each condition read, without the values, keeping values written in the rules" do
+      expect(notes(hide_values: true))
+        .to eq(["skipped (condition: item.qty < ctx.min_qty)",
+                'skipped (condition: ctx.customer.email is not staff "example.com")',
+                "skipped (condition: item.qty not between [ctx.low, 9])",
+                'skipped (condition: ctx.code != "BF26")'])
+    end
+
+    it "shows the values by default" do
+      expect(notes(hide_values: false).first).to eq("skipped (condition: item.qty 4 < 10)")
+    end
+
+    it "names what couldn't be compared without its value" do
+      expect(notes(hide_values: true, item: { qty: "12" }).first)
+        .to eq("skipped (condition: item.qty can't be compared with ctx.min_qty)")
+    end
+
+    it "is copied from the definition" do
+      expect(PriceWaterfall.define(hide_values: true) { base 1 }.hide_values).to be(true)
+    end
+
+    it "must be true or false" do
+      expect { described_class.new([steps::Base.new(:base, 1)], hide_values: "yes") }
+        .to raise_error(PriceWaterfall::ConfigurationError, 'hide_values: must be true or false, got "yes"')
+    end
+  end
+end

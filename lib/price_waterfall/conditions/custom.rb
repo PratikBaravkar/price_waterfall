@@ -46,7 +46,14 @@ module PriceWaterfall
 
       private
 
-      def holds?(found, given) = UserCode.call(@operator, found, given) ? true : false
+      # Inside a {Run}, the operator runs once for a value and argument (see {Values::Source#call}).
+      def holds?(found, given)
+        run = Run.current
+        held = run ? run.remember(@operator, found, given) { operate(found, given) } : operate(found, given)
+        held ? true : false
+      end
+
+      def operate(found, given) = UserCode.call(@operator, found, given)
     end
   end
 end

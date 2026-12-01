@@ -73,8 +73,8 @@
   (`condition.all[0]: unknown key "equals"`), including for callable conditions.
 - Time windows: `starts_at:` / `ends_at:` on every step except `Base` (`TimeWindow`), ISO-8601 with
   a time and a zone (`Z`, `+05:30`, `+0530` or `+05`) or `Time` (`PriceWaterfall::Timestamp`); any other value, such as `false`, and dates that
-  don't exist (`2026-02-30`) are rejected. "Now" is `ctx[:now]`, which must be a `Time` (a String
-  raises, so request data can't move the clock), otherwise `clock:` (default `Time.now`, checked
+  don't exist (`2026-02-30`) are rejected. "Now" is the `now:` argument of the call, which must be a
+  `Time` (a String raises), otherwise `clock:` (default `Time.now`, checked
   even without a window). Skip notes
   `skipped (not active: starts ...)` / `skipped (expired ...)`.
 - README sections for steps, value sources, conditions in data and time windows; every README
@@ -148,3 +148,14 @@
   found (`got item, ctx`, `got none`). An unknown or missing keyword names the step as it would
   be built, in UTF-8, so `error.step` matches the step's name. A number too big for a Float is
   written as the power of ten nearest it, the same for a BigDecimal as for an Integer or Rational.
+- "Now" is an argument: `pipeline.call(item, ctx, now:)` and `step.call(cents, item, ctx, now:)`.
+  The context is no longer read for it, so request data can't move the clock. A pipeline call
+  reads "now" once (the argument, or each clock asked once), so every step sees the same moment
+  and two promotions ending at midnight agree on which side of it a quote is.
+- Registered sources and operators run once per pipeline call for the same inputs (compared by
+  identity), so a skipped step's note, or another step reading the same source, doesn't call them
+  again. A Ruby callable inside a description is still called again for a note.
+- `define(hide_values: true)` / `Pipeline.new(steps, hide_values: true)` writes condition reasons
+  without the values read (`item.qty < ctx.min_qty`), for stored results that must not hold
+  customer data; values written in the rules still show. A list operand is named by its entries
+  (`[ctx.lo, 9]`).

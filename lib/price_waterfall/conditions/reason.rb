@@ -6,7 +6,10 @@ module PriceWaterfall
     # +skipped (condition: item.qty 4 < 10)+. Every reason is written as a fact that is true, so
     # +all+, +any+ and +not+ can pass reasons on without rewording them.
     #
-    # Values are shortened so a long list can't swamp the note. Lists and Hashes are written by the
+    # Values are shortened so a long list can't swamp the note. In a run that hides values
+    # (+PriceWaterfall.define(hide_values: true)+), what a condition read is named rather than
+    # shown: +item.qty < 10+, +item.qty < ctx.min_qty+; values written in the rule itself still show.
+    # Lists and Hashes are written by the
     # gem rather than by +inspect+, so a note reads the same on every Ruby version, and a Hash shows
     # only its size, keeping customer data out of it.
     module Reason
@@ -34,18 +37,17 @@ module PriceWaterfall
       # @return [String] e.g. +item.qty 4 < 10+, +item.qty "12" can't be compared with 10+,
       #   +ctx.min_qty is missing+, +item.coupon and ctx.used are missing+
       def comparison(resolver, found, operator, compared, held:, comparable:)
-        operand_resolver, operand = compared
         gaps = gaps([resolver, found], compared)
-        return missing(gaps + missing_entries(operand_resolver, operand)) unless gaps.empty?
+        return missing(gaps + missing_entries(compared)) unless gaps.empty?
 
         subject = subject(resolver, found)
         unless comparable
-          entries = missing_entries(operand_resolver, operand)
-          return entries.empty? ? not_comparable(subject, operator, operand) : missing(entries)
+          entries = missing_entries(compared)
+          return entries.empty? ? not_comparable(subject, operator, compared) : missing(entries)
         end
 
         words = (held ? HELD : FAILED).fetch(operator)
-        %i[present blank].include?(operator) ? "#{subject} #{words}" : "#{subject} #{words} #{show(operand)}"
+        %i[present blank].include?(operator) ? "#{subject} #{words}" : "#{subject} #{words} #{written(*compared)}"
       end
 
       # @param resolver [#call] what was read
@@ -59,9 +61,7 @@ module PriceWaterfall
         gaps = gaps([resolver, found], given)
         return missing(gaps) unless gaps.empty?
 
-        arg = given.last
-
-        "#{subject(resolver, found)} #{held ? "is" : "is not"} #{name}#{" #{show(arg)}" unless arg.nil?}"
+        "#{subject(resolver, found)} #{held ? "is" : "is not"} #{name}#{" #{written(*given)}" unless given.last.nil?}"
       end
 
       # @api private
@@ -82,15 +82,15 @@ module PriceWaterfall
       # @api private
       # @return [Array<#call>] the missing entries of a list operand (+between: [{ ctx: "lo" }, 10]+),
       #   named so the item isn't blamed for them
-      def missing_entries(resolver, operand)
+      def missing_entries((resolver, operand))
         resolver.is_a?(Values::List) && operand.is_a?(Array) ? gaps(*resolver.entries.zip(operand)) : []
       end
 
       # @api private
-      def not_comparable(subject, operator, operand)
+      def not_comparable(subject, operator, compared)
         return "#{subject} can't be checked" if %i[present blank].include?(operator)
 
-        "#{subject} can't be compared with #{show(operand)}"
+        "#{subject} can't be compared with #{written(*compared)}"
       end
 
       # @param reasons [Array<String>] facts that all hold
@@ -106,7 +106,18 @@ module PriceWaterfall
       # @param resolver [#call] what a condition read
       # @param found [Object] the value it gave
       # @return [String] its label and value (+item.qty 4+), or just the value for a literal
-      def subject(resolver, found) = resolver.is_a?(Values::Literal) ? show(found) : "#{label(resolver)} #{show(found)}"
+      def subject(resolver, found) = written(resolver, found, named: true)
+
+      # @api private
+      # @param named [Boolean] write the label before the value (+item.qty 4+)
+      # @return [String] a value a condition read, or in a run that hides values, what it was read
+      #   from (+item.qty+); a value written in the rule itself always shows
+      def written(resolver, value, named: false)
+        return show(value) if resolver.is_a?(Values::Literal)
+        return label(resolver) if Run.hiding_values?
+
+        named ? "#{label(resolver)} #{show(value)}" : show(value)
+      end
 
       # @param resolver [#call] what a condition reads (a {Values::Path}, {Values::Source} ...)
       # @return [String] how a trace names it: +item.qty+, +ctx.price_list[item.sku]+, +source contract_price+
@@ -209,9 +220,8 @@ module PriceWaterfall
         shown << "... #{value.size - MAX_ENTRIES} more" if value.size > MAX_ENTRIES
         "[#{shown.join(", ")}]"
       end
-      private_class_method :missing?, :gaps, :missing, :missing_entries, :not_comparable, :brief, :number,
-                           :head, :big_decimal?, :time, :object, :collection,
-                           :string, :cut, :list
+      private_class_method :missing?, :gaps, :missing, :missing_entries, :not_comparable, :written, :brief, :number,
+                           :head, :big_decimal?, :time, :object, :collection, :string, :cut, :list
     end
   end
 end

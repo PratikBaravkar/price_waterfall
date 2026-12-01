@@ -90,50 +90,6 @@ RSpec.describe PriceWaterfall::TimeWindow do
     end
   end
 
-  describe "#now_from" do
-    it "reads ctx[:now]" do
-      expect(window.now_from({ now: Time.utc(2026, 11, 28) })).to eq(Time.utc(2026, 11, 28))
-    end
-
-    it "reads ctx[\"now\"]" do
-      expect(window.now_from({ "now" => Time.utc(2026, 11, 28) })).to eq(Time.utc(2026, 11, 28))
-    end
-
-    it "falls back to ctx[\"now\"] when ctx[:now] is nil" do
-      expect(window.now_from({ now: nil, "now" => Time.utc(2026, 11, 28) })).to eq(Time.utc(2026, 11, 28))
-    end
-
-    it "prefers ctx[:now] when both are set" do
-      expect(window.now_from({ now: Time.utc(2026, 1, 1), "now" => Time.utc(2026, 11, 28) }))
-        .to eq(Time.utc(2026, 1, 1))
-    end
-
-    it "rejects a String now, even a valid timestamp, so request data can't set the time" do
-      expect { window.now_from({ "now" => "2025-11-27T00:00:00Z" }) }
-        .to raise_error(PriceWaterfall::InvalidAmount,
-                        'ctx now must be a Time, got String "2025-11-27T00:00:00Z" ' \
-                        "(parse Strings yourself, e.g. Time.iso8601, so request data can't set the time)")
-    end
-
-    it "rejects a String now read through indifferent access" do
-      params = Hash.new { |hash, key| hash[key.to_s] if key.is_a?(Symbol) }.merge("now" => "2025-11-27T00:00:00Z")
-      expect { window.now_from(params) }.to raise_error(PriceWaterfall::InvalidAmount, /\Actx now must be a Time/)
-    end
-
-    it "is nil when the context has no now" do
-      expect(window.now_from({})).to be_nil
-    end
-
-    it "is nil when the context is not a Hash" do
-      expect(window.now_from(nil)).to be_nil
-    end
-
-    it "rejects a now of another type" do
-      expect { window.now_from({ now: 1_764_201_600 }) }
-        .to raise_error(PriceWaterfall::InvalidAmount, /\Actx now must be a Time, got Integer/)
-    end
-  end
-
   it "defaults the clock to the current time" do
     expect(window.clock.call).to be_within(5).of(Time.now)
   end
