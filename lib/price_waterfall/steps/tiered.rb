@@ -51,12 +51,12 @@ module PriceWaterfall
         number = Number.parse(qty, "quantity")
         return number unless number.negative?
 
-        raise InvalidAmount, "quantity must be 0 or more, got #{qty.inspect}"
+        raise InvalidAmount, "quantity must be 0 or more, got #{Conditions::Reason.show(qty)}"
       end
 
       def build_tiers(tiers)
         unless tiers.is_a?(Hash) && !tiers.empty?
-          raise ConfigurationError, "tiers must be a non-empty Hash, got #{tiers.inspect}"
+          raise ConfigurationError, "tiers must be a non-empty Hash, got #{Conditions::Reason.show(tiers)}"
         end
 
         built = tiers.map { |min, pct| [tier_min(min), tier_pct(min, pct)].freeze }
@@ -75,7 +75,7 @@ module PriceWaterfall
         number = parse_tier_min(min)
         return number.to_i if number&.positive? && number == number.to_i
 
-        raise ConfigurationError, "tier minimum must be a positive Integer, got #{min.inspect}"
+        raise ConfigurationError, "tier minimum must be a positive Integer, got #{Conditions::Reason.show(min)}"
       end
 
       # @return [Integer, Rational, nil] +nil+ when +min+ is not a number at all

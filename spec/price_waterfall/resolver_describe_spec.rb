@@ -17,12 +17,14 @@ RSpec.describe PriceWaterfall::Resolver do
 
     it "rejects a description with no item, ctx, source or value" do
       expect { described_class.build({ key: "a" }) }
-        .to raise_error(PriceWaterfall::ConfigurationError, /\Avalue: needs exactly one of item, ctx, source or value/)
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        /\Avalue: needs exactly one of item, ctx, source or value, got none\z/)
     end
 
     it "rejects a description with two roots" do
       expect { described_class.build({ item: "a", ctx: "b" }) }
-        .to raise_error(PriceWaterfall::ConfigurationError, /needs exactly one of item, ctx, source or value/)
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        /needs exactly one of item, ctx, source or value, got item, ctx\z/)
     end
 
     it "allows key: lookups nested #{PriceWaterfall::Resolver::MAX_DEPTH} levels deep" do

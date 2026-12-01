@@ -28,7 +28,7 @@ module PriceWaterfall
       return pct unless pct.negative? || (max && pct > max)
 
       range = max ? "between 0 and #{max}" : "0 or more"
-      raise InvalidAmount, "percentage must be #{range}, got #{value.inspect}"
+      raise InvalidAmount, "percentage must be #{range}, got #{Conditions::Reason.show(value)}"
     end
 
     # @param cents [Integer]

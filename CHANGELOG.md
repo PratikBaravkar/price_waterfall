@@ -141,3 +141,10 @@
   `:rounding` kept for the rounding step, which must be last), frozen, and
   `call(item, ctx)` returns a `Result` with its `version`. `Pipeline.new(steps, version:)` builds
   one from steps directly.
+- Error messages write the values they show as trace notes do (`Reason.show`): briefly, a Hash
+  by its size, other objects by class, numbers as decimals (`got 100.5`, not `got (201/2)`), so a
+  large or personal value in a config or in request data isn't written out in full. A value or
+  condition that names none, or several, of `item`, `ctx`, `source` and `value` lists the ones it
+  found (`got item, ctx`, `got none`). An unknown or missing keyword names the step as it would
+  be built, in UTF-8, so `error.step` matches the step's name. A number too big for a Float is
+  written as the power of ten nearest it, the same for a BigDecimal as for an Integer or Rational.

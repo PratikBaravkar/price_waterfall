@@ -22,7 +22,8 @@ module PriceWaterfall
     # for {Values::Source} and {Conditions::Custom} built directly.
     def check!(callables, label)
       unless callables.is_a?(Hash)
-        raise ConfigurationError, "#{label}: must be a Hash of name => callable, got #{callables.inspect}"
+        raise ConfigurationError, "#{label}: must be a Hash of name => callable, " \
+                                  "got #{Conditions::Reason.show(callables)}"
       end
 
       callables.keys.group_by { |name| name_of(name, label) }.each do |name, keys|
@@ -35,7 +36,8 @@ module PriceWaterfall
     def name_of(name, label)
       return name.to_s if (name.is_a?(String) && name.valid_encoding?) || name.is_a?(Symbol)
 
-      raise ConfigurationError, "#{label}: names must be Strings or Symbols with a valid encoding, got #{name.inspect}"
+      raise ConfigurationError, "#{label}: names must be Strings or Symbols with a valid encoding, " \
+                                "got #{Conditions::Reason.show(name)}"
     end
 
     # Finds a registered callable by name and checks it can be called with +signature+.
@@ -54,14 +56,11 @@ module PriceWaterfall
     #                   signature: [2, "(value, arg)"], at: "condition")  # => [:vip, #<Proc>]
     def find(name, callables, kind:, key:, signature:, at:)
       unless name.is_a?(String) || name.is_a?(Symbol)
-        raise ConfigurationError, "#{at}: #{key} must be a name, got #{name.inspect}"
+        raise ConfigurationError, "#{at}: #{key} must be a name, got #{Conditions::Reason.show(name)}"
       end
 
       registered, callable = lookup(name, check!(callables, "#{at}: #{kind}s"), kind, at)
-      label = "#{at}: #{kind} #{registered.to_s.inspect}"
-      raise ConfigurationError, "#{label} is not callable, got #{callable.inspect}" unless callable.respond_to?(:call)
-
-      check_arity(callable, signature, label)
+      check_arity(callable, signature, "#{at}: #{kind} #{registered.to_s.inspect}")
       [registered.to_sym, callable]
     end
 
@@ -74,9 +73,14 @@ module PriceWaterfall
 
     # @api private
     def check_arity(callable, (count, description), label)
-      Resolver.check_arity!(callable, count, description)
-    rescue ConfigurationError => e
-      raise ConfigurationError, "#{label}: #{e.message}"
+      shown = Conditions::Reason.show(callable)
+      raise ConfigurationError, "#{label} is not callable, got #{shown}" unless callable.respond_to?(:call)
+
+      begin
+        Resolver.check_arity!(callable, count, description)
+      rescue ConfigurationError => e
+        raise ConfigurationError, "#{label}: #{e.message}"
+      end
     end
     private_class_method :check!, :name_of, :lookup, :check_arity
   end

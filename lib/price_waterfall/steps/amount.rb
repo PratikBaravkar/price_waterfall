@@ -25,7 +25,9 @@ module PriceWaterfall
       def initialize(name, input, cap: true, **)
         super(name, input, **)
         configure do
-          raise ConfigurationError, "cap: must be true or false, got #{cap.inspect}" unless [true, false].include?(cap)
+          next if [true, false].include?(cap)
+
+          raise ConfigurationError, "cap: must be true or false, got #{Conditions::Reason.show(cap)}"
         end
         @cap = cap
       end

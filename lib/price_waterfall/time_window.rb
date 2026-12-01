@@ -27,7 +27,7 @@ module PriceWaterfall
       @starts_at = configured_time(starts_at, "starts_at")
       @ends_at = configured_time(ends_at, "ends_at")
       if @starts_at && @ends_at && @starts_at >= @ends_at
-        raise ConfigurationError, "starts_at must be before ends_at, got #{starts_at.inspect} and #{ends_at.inspect}"
+        raise ConfigurationError, "starts_at must be before ends_at, got #{Conditions::Reason.show(starts_at)} and #{Conditions::Reason.show(ends_at)}"
       end
 
       @clock = TimeWindow.check_clock!(clock)
@@ -54,7 +54,10 @@ module PriceWaterfall
     # @raise [ConfigurationError] if +clock+ is not a callable taking no arguments
     def self.check_clock!(clock)
       return DEFAULT_CLOCK if clock.nil?
-      raise ConfigurationError, "clock must be callable, got #{clock.inspect}" unless clock.respond_to?(:call)
+      unless clock.respond_to?(:call)
+        raise ConfigurationError,
+              "clock must be callable, got #{Conditions::Reason.show(clock)}"
+      end
 
       Resolver.check_arity!(clock, 0, "no arguments")
       clock
@@ -97,13 +100,13 @@ module PriceWaterfall
       parse_time(value)
     rescue ArgumentError
       raise ConfigurationError, "#{label} must be a Time or #{Timestamp::FORMAT}; a date alone or a DateTime " \
-                                "is not accepted, got #{value.inspect}"
+                                "is not accepted, got #{Conditions::Reason.show(value)}"
     end
 
     def time!(value, label)
       return value if value.is_a?(Time)
 
-      raise InvalidAmount, "#{label} must be a Time, got #{value.class} #{value.inspect} " \
+      raise InvalidAmount, "#{label} must be a Time, got #{value.class} #{Conditions::Reason.show(value)} " \
                            "(parse Strings yourself, e.g. Time.iso8601, so request data can't set the time)"
     end
 

@@ -12,7 +12,7 @@ RSpec.describe PriceWaterfall::Percentage do
 
       it "rejects a percentage above 100" do
         expect { described_class.parse(Rational(201, 2)) }
-          .to raise_error(PriceWaterfall::InvalidAmount, %r{got \(201/2\)})
+          .to raise_error(PriceWaterfall::InvalidAmount, /got 100\.5\z/)
       end
 
       it "rejects a non-numeric String" do

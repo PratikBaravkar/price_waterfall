@@ -24,11 +24,16 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
         .to raise_error(PriceWaterfall::ConfigurationError, /needs exactly one operator .* got gt, lt/)
     end
 
+    it "names the values it found when a condition tests more than one" do
+      expect { compile({ item: "qty", ctx: "min", gte: 10 }) }
+        .to raise_error(PriceWaterfall::ConfigurationError,
+                        "condition: needs exactly one of item, ctx, source or value, got item, ctx")
+    end
+
     it "rejects an operator with no value" do
       expect { compile({ gte: 10 }) }
         .to raise_error(PriceWaterfall::ConfigurationError,
-                        "condition: needs exactly one of item, ctx, source or value to test, " \
-                        "got #{{ gte: 10 }.inspect}")
+                        "condition: needs exactly one of item, ctx, source or value, got none")
     end
 
     it "rejects arg: without op:" do
@@ -120,7 +125,7 @@ RSpec.describe PriceWaterfall::Conditions::Compiler do
     it "rejects a Date, as YAML loads it, suggesting the zoned form" do
       expect { compile({ ctx: "signup_at", lt: Date.new(2026, 1, 1) }) }
         .to raise_error(PriceWaterfall::ConfigurationError,
-                        /got #<Date: 2026-01-01 .*>; a Date has no zone, so write "2026-01-01T00:00:00Z"\z/)
+                        /got #<Date>; a Date has no zone, so write "2026-01-01T00:00:00Z"\z/)
     end
 
     it "tells a DateTime to become a Time, keeping its time and offset" do

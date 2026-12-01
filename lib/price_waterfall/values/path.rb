@@ -99,7 +99,7 @@ module PriceWaterfall
         return segments.map(&:freeze).freeze if !segments.empty? && segments.all? { |s| segment?(s) }
 
         raise ConfigurationError, "#{at}: #{root} path must be a dotted String such as \"customer.group\", " \
-                                  "without blank segments or spaces around them, got #{path.inspect}"
+                                  "without blank segments or spaces around them, got #{Conditions::Reason.show(path)}"
       end
     end
   end

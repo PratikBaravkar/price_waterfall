@@ -49,13 +49,13 @@ module PriceWaterfall
         private
 
         # Anything raised inside +initialize+ is already a ConfigurationError, so an ArgumentError
-        # here means the arguments didn't fit the signature.
+        # here means the arguments didn't fit the signature. The step is named as it would have
+        # been built ({StepName.utf8}), so +error.step+ matches; a name that isn't text names the class.
         def signature_error(error, name)
-          named = name.is_a?(Symbol) || name.is_a?(String)
-          label = named ? "step #{name.to_sym.inspect}" : to_s
-          ConfigurationError.new("#{label}: #{error.message}", step: named ? name.to_sym : nil)
-        rescue StandardError
-          ConfigurationError.new("#{self}: #{error.message}")
+          text = StepName.utf8(name)
+          return ConfigurationError.new("#{self}: #{error.message}") if text.nil?
+
+          ConfigurationError.new("step #{text.to_sym.inspect}: #{error.message}", step: text.to_sym)
         end
 
         # Marks the class as abstract. Not inherited, so subclasses can be built.
@@ -133,7 +133,7 @@ module PriceWaterfall
         return callable_condition(value, label) if value.respond_to?(:call) && condition?(value)
 
         raise ConfigurationError, "#{label}: must be a callable (item, ctx), a condition Hash, true or false, " \
-                                  "got #{value.inspect}"
+                                  "got #{Conditions::Reason.show(value)}"
       end
 
       def condition?(value) = !value.is_a?(Builtin) || value.is_a?(Conditions::Compiled)
