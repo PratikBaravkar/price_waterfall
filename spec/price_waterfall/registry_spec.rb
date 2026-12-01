@@ -119,9 +119,8 @@ RSpec.describe PriceWaterfall::Registry do
     end
 
     it "is rejected by define, load and validate alike" do
-      messages = [message { PriceWaterfall.define(registry: {}) { base 1 } }, message do
-        PriceWaterfall.load({}, registry: {})
-      end,
+      messages = [message { PriceWaterfall.define(registry: {}) { base 1 } },
+                  message { PriceWaterfall.load({}, registry: {}) },
                   message { PriceWaterfall.validate({}, registry: {}) }]
       expect(messages).to all(eq("registry: must be a PriceWaterfall::Registry, got {0 keys}"))
     end
