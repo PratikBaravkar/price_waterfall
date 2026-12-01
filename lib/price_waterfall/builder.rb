@@ -72,6 +72,22 @@ module PriceWaterfall
     # @return [Array<Steps::Step>] the steps added so far, in order
     def steps = @steps.dup
 
+    # @api private
+    # @param registry [Registry, nil]
+    # @return [Hash] +sources:+ and +operators:+, the registry's with the ones given added, a name
+    #   given replacing the registry's in either its String or Symbol form
+    # @raise [ConfigurationError] if +sources+ or +operators+ is not a valid table
+    def self.with_registry(registry, sources:, operators:)
+      given = { sources: Registered.table(sources, "sources"), operators: Registered.table(operators, "operators") }
+      return given unless registry
+
+      given.to_h { |key, own| [key, Builder.merge(registry.public_send(key), own)] }
+    end
+
+    # @api private
+    # @return [Hash] +shared+ with +own+ added, +own+ replacing an entry in either name form
+    def self.merge(shared, own) = shared.reject { |key, _| own.key?(key.to_s) || own.key?(key.to_sym) }.merge(own)
+
     # Starting price; see {Steps::Base}. Takes a value or a block, not both, and is named +:base+
     # unless a Symbol comes first (+base :msrp do ... end+) or +name:+ is given. Takes +sources:+
     # too; it can't be conditional or time-limited.
@@ -168,14 +184,9 @@ module PriceWaterfall
       check_options!(name, options)
       options = options.transform_keys(RENAMED).reject { |key, value| value.nil? && UNSET_IF_NIL.include?(key) }
       MERGED.each do |key|
-        options[key] = merge(@shared[key], options[key]) if options[key].is_a?(Hash)
+        options[key] = Builder.merge(@shared[key], options[key]) if options[key].is_a?(Hash)
       end
       options
-    end
-
-    # +own+ wins, including over the same name written as a String instead of a Symbol.
-    def merge(shared, own)
-      shared.reject { |key, _| own.key?(key.to_s) || own.key?(key.to_sym) }.merge(own)
     end
   end
 end
