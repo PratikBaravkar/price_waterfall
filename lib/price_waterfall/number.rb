@@ -107,7 +107,7 @@ module PriceWaterfall
       float = number.to_f
       return "~#{float}" if float.finite? && !float.zero?
 
-      "~1e#{(Math.log10(number.numerator) - Math.log10(number.denominator)).round}"
+      "~1e#{(Math.log10(number.numerator.abs) - Math.log10(number.denominator)).round}"
     end
 
     # @api private

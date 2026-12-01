@@ -8,9 +8,11 @@ module PriceWaterfall
   # - **"Now" is read once.** Every time-limited step in a run sees the same moment: the +now:+
   #   given to the call, or else each clock is called at most once. Two steps that end at the same
   #   time can't see different sides of it, so a quote at midnight never gets half a promotion.
-  # - **Registered sources and operators run once per input.** Their results are kept for the run,
-  #   so a skipped step's note, or another step reading the same source, doesn't call them again.
-  #   Inputs are compared by identity, which is quick and safe for any object.
+  # - **Registered sources and operators run once per input within a step.** Their results are
+  #   kept until the next step starts, so a skipped step's note doesn't call them again. Inputs are
+  #   compared by identity, which is quick and never calls the inputs' own methods; results are
+  #   dropped between steps because a step (a custom one) may change the item or context in place,
+  #   and the next step must read what is there now.
   #
   # {Pipeline#call} and {Steps::Step#call} start a run and set it for the current fiber while they
   # run, so the steps, sources and conditions inside find it with {.current} and keep their
@@ -78,7 +80,7 @@ module PriceWaterfall
       @times.fetch(clock) { @times[clock] = yield }
     end
 
-    # Calls user code once per callable and inputs in this run.
+    # Calls user code once per callable and inputs, until {#next_step}.
     #
     # @param callable [Object] the source or operator, the first part of the key
     # @param inputs [Array<Object>] what it is called with, compared by identity
@@ -91,6 +93,10 @@ module PriceWaterfall
 
       yield.tap { |result| calls << [inputs, result] }
     end
+
+    # Forgets the results kept by {#remember}, as a new step starts.
+    # @return [void]
+    def next_step = @results.clear
 
     # @api private
     # "Now" moves every time window, so only a Time is accepted (a time that says it is one, such

@@ -81,7 +81,8 @@ module PriceWaterfall
     # @param changes [Hash] new values for any of +step+, +before+, +after+, +note+ and +skipped+
     # @return [Entry]
     # @raise [InvalidAmount] if the result is invalid, or +changes+ names anything else (+delta+ is
-    #   worked out from +before+ and +after+)
+    #   worked out from +before+ and +after+). A skipped entry stays skipped, so changing its price
+    #   also needs +skipped: false+
     def with(**changes)
       unknown = changes.keys - Entry.members
       unless unknown.empty?

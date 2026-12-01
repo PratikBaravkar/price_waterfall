@@ -152,13 +152,15 @@
   The context is no longer read for it, so request data can't move the clock. A pipeline call
   reads "now" once (the argument, or each clock asked once), so every step sees the same moment
   and two promotions ending at midnight agree on which side of it a quote is.
-- Registered sources and operators run once per pipeline call for the same inputs (compared by
-  identity), so a skipped step's note, or another step reading the same source, doesn't call them
-  again. A Ruby callable inside a description is still called again for a note.
+- Registered sources and operators run once per step for the same inputs (compared by identity),
+  so a skipped step's note doesn't call them again; the next step calls them afresh, so it sees a
+  change an earlier step made to the item or context. A Ruby callable inside a description is
+  still called again for a note.
 - `define(hide_values: true)` / `Pipeline.new(steps, hide_values: true)` writes condition reasons
   without the values read (`item.qty < ctx.min_qty`), for stored results that must not hold
-  customer data; values written in the rules still show. A list operand is named by its entries
-  (`[ctx.lo, 9]`).
+  customer data; values written in the rules still show, and step notes keep the prices,
+  percentages and quantities they apply. A step called with its own `now:` inside a pipeline
+  keeps the setting. A list operand is named by its entries (`[ctx.lo, 9]`).
 - `Entry#skipped?` (stored by `to_h` as `skipped`, `false` when a stored row has none): whether
   the step left the price as it was because it didn't apply, by its time window, condition or
   `skip_if`, or with nothing to apply (no value, a share that rounds to 0 cents, an override with

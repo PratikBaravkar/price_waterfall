@@ -39,23 +39,30 @@ RSpec.describe PriceWaterfall::Pipeline do
     end
   end
 
-  describe "#call with a registered source read by several steps" do
+  describe "#call with a registered source" do
     let(:tier) { CallCounter.new(10) }
-    let(:pricing) do
-      PriceWaterfall.define(sources: { tier: }) do
+
+    it "calls it once in a step, for both the decision and the skipped step's note" do
+      pricing = PriceWaterfall.define(sources: { tier: }) do
         base 1000
-        percent :first, { source: "tier" }
-        percent :second, { source: "tier" }, if: { source: "tier", gt: 50 }
+        percent :big_spender, { source: "tier" }, if: { source: "tier", gt: 50 }
       end
+      expect([pricing.call({}).entries.last.note, tier.calls]).to eq(["skipped (condition: source tier 10 <= 50)", 1])
     end
 
-    it "calls it once for all of them" do
-      expect([pricing.call({}).cents, tier.calls]).to eq([900, 1])
-    end
+    context "when a step changes the context it reads" do
+      let(:pricing) do
+        PriceWaterfall.define(sources: { tier: ->(_item, ctx) { ctx[:tier] } }) do
+          base 1000
+          percent :first, { source: "tier" }
+          step(:upgrade) { |cents, _item, ctx| [cents, "tier #{ctx[:tier] = 20}"] }
+          percent :second, { source: "tier" }
+        end
+      end
 
-    it "calls it again in the next call" do
-      2.times { pricing.call({}) }
-      expect(tier.calls).to eq(2)
+      it "reads it again in a later step, which sees the change" do
+        expect(pricing.call({}, { tier: 10 }).entries.last.note).to eq("-180 (20%)")
+      end
     end
   end
 
@@ -91,6 +98,13 @@ RSpec.describe PriceWaterfall::Pipeline do
     it "names what couldn't be compared without its value" do
       expect(notes(hide_values: true, item: { qty: "12" }).first)
         .to eq("skipped (condition: item.qty can't be compared with ctx.min_qty)")
+    end
+
+    it "carries over to a step called with its own now: from inside the pipeline" do
+      inner = steps::Percent.new(:inner, 10, condition: { item: "qty", gte: 10 })
+      nested = steps::Custom.new(:nested) { |cents, item, ctx| inner.call(cents, item, ctx, now: midnight) }
+      pricing = described_class.new([steps::Base.new(:base, 1000), nested], hide_values: true)
+      expect(pricing.call({ qty: 4 }).entries.last.note).to eq("skipped (condition: item.qty < 10)")
     end
 
     it "is copied from the definition" do
