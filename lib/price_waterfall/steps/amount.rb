@@ -36,10 +36,10 @@ module PriceWaterfall
 
       def apply(cents, item, ctx)
         off = value(item, ctx)
-        return [cents, "skipped (no amount)"] if off.nil? || off.zero?
+        return skip(cents, "no amount") if off.nil? || off.zero?
         return [cents - off, "-#{off} (fixed)"] if off <= cents
         raise InvalidAmount, "amount #{off} is more than the price #{cents} (cap: false)" unless cap
-        return [cents, "skipped (price is 0)"] if cents.zero?
+        return skip(cents, "price is 0") if cents.zero?
 
         [0, "-#{cents} (fixed #{off}, capped at price)"]
       end

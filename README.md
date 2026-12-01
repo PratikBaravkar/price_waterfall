@@ -352,22 +352,24 @@ PriceWaterfall.define { base(100) && percent(:promo) } # raises PriceWaterfall::
 ## Results and explain
 
 Every price comes back as a `PriceWaterfall::Result`: the final `cents`, one `Entry` per step
-(name, price before and after, the change, and the note), and the `version` of the rules that
+(name, price before and after, the change, the note, and whether it was skipped), and the
+`version` of the rules that
 produced it. A [pipeline](#pipelines) builds it for you; it can also be built from entries directly:
 
 ```ruby
-entry = ->(step, before, after, note) { PriceWaterfall::Entry.new(step:, before:, after:, note:) }
+entry = ->(step, before, after, note, skipped = false) { PriceWaterfall::Entry.new(step:, before:, after:, note:, skipped:) }
 result = PriceWaterfall::Result.new(
   entries: [entry.(:base, 0, 4599, "base"),
             entry.(:customer_tier, 4599, 4139, "-460 (10%)"),
-            entry.(:volume, 4139, 4139, "skipped (condition: item.qty 4 < 10)"),
+            entry.(:volume, 4139, 4139, "skipped (condition: item.qty 4 < 10)", true),
             entry.(:rounding, 4139, 4140, "half_up to 5")],
   version: "2026-11-01"
 )
 result.cents                   # => 4140
 result.entries[1].delta        # => -460
+result.entries.select(&:skipped?).map(&:step) # => [:volume]
 result.explain.lines.first     # => "base               4599  base\n"
-result.to_h[:entries].first    # => { step: :base, before: 0, after: 4599, delta: 4599, note: "base" }
+result.to_h[:entries].first    # => { step: :base, before: 0, after: 4599, delta: 4599, note: "base", skipped: false }
 
 require "json"
 stored = JSON.generate(result.to_h)
@@ -383,6 +385,11 @@ volume             4139  skipped (condition: item.qty 4 < 10)
 rounding           4140  half_up to 5
 ```
 
+- **`skipped?`** says a step left the price as it was because it didn't apply: outside its time
+  window, by its condition or `skip_if`, or with nothing to apply (no value, a share that rounds to
+  0 cents, an override with no price). Each step records it, so find the promotions a line didn't
+  get with `entries.select(&:skipped?)` rather than by reading notes. A stored entry can't be
+  skipped and change the price.
 - **`version`** is any String your app chooses (a date, a git sha, a database row id), so a stored
   price can be traced back to the rules that made it.
 - **`to_h`** gives `cents`, `version` and every entry as plain values, ready to store as JSON for an

@@ -14,22 +14,38 @@ module PriceWaterfall
   #   @return [Integer] price coming out of the step, in cents
   # @!attribute [r] note
   #   @return [String] the step's frozen trace note
-  Entry = Data.define(:step, :before, :after, :note) do
+  # @!attribute [r] skipped
+  #   @return [Boolean] whether the step was skipped (see {#skipped?})
+  Entry = Data.define(:step, :before, :after, :note, :skipped) do
     # @param step [Symbol, String] the step's name
     # @param before [Integer] price going in, in cents
     # @param after [Integer] price coming out, in cents
     # @param note [String] the step's trace note
     # @param delta [Integer, nil] optional, as {#to_h} writes it; checked to be +after - before+, so
     #   a stored entry can be read back and a changed one is caught
+    # @param skipped [Boolean] whether the step was skipped; a skipped step leaves the price as it was
     # @raise [InvalidAmount] if a price is not a non-negative Integer, +step+ / +note+ is invalid,
-    #   or +delta+ is not an Integer or doesn't match
-    def initialize(step:, before:, after:, note:, delta: nil)
+    #   +delta+ is not an Integer or doesn't match, or +skipped+ is not true or false, or is true
+    #   while the price changed
+    def initialize(step:, before:, after:, note:, delta: nil, skipped: false)
       raise InvalidAmount, "entry note must be a String, got #{Conditions::Reason.show(note)}" unless note.is_a?(String)
 
       step = StepName.check!(step, InvalidAmount, "entry step")
       super(step:, before: Steps::Cents.check!(before, "entry before"),
-            after: Steps::Cents.check!(after, "entry after"), note: -Result.utf8(note))
+            after: Steps::Cents.check!(after, "entry after"), note: -Result.utf8(note), skipped:)
       Entry.check_delta!(step, delta, after - before) unless delta.nil?
+      Entry.check_skipped!(step, skipped, after - before)
+    end
+
+    # @api private
+    # @raise [InvalidAmount] unless +skipped+ is true or false, and false when the price changed
+    def self.check_skipped!(step, skipped, change)
+      unless [true, false].include?(skipped)
+        raise InvalidAmount, "entry #{step.inspect} skipped must be true or false, got #{Conditions::Reason.show(skipped)}"
+      end
+      return unless skipped && !change.zero?
+
+      raise InvalidAmount, "entry #{step.inspect} is skipped but changed the price by #{change}"
     end
 
     # @api private
@@ -45,14 +61,15 @@ module PriceWaterfall
 
     # Reads an entry back from {#to_h}, with Symbol or String keys (as JSON gives them).
     #
-    # @param data [Hash] +step+, +before+, +after+, +note+ and optionally +delta+
+    # @param data [Hash] +step+, +before+, +after+, +note+, and optionally +delta+ and +skipped+
+    #   (+false+ when missing)
     # @param at [String] where the entry is, for error messages
     # @return [Entry]
     # @raise [InvalidAmount] if +data+ is not such a Hash, or its values are invalid
     # @example
     #   Entry.from_h({ "step" => "base", "before" => 0, "after" => 4599, "delta" => 4599, "note" => "base" })
     def self.from_h(data, at: "entry")
-      fields = Result.fields(data, %i[step before after delta note], at)
+      fields = Result.fields(data, %i[step before after delta note skipped], at)
       missing = %i[step before after note] - fields.keys
       raise InvalidAmount, "#{at}: missing #{missing.join(", ")}" unless missing.empty?
 
@@ -61,26 +78,33 @@ module PriceWaterfall
 
     # Ruby 3.2's +Data#with+ skips +initialize+; build through +new+ so it is validated too.
     #
-    # @param changes [Hash] new values for any of +step+, +before+, +after+ and +note+
+    # @param changes [Hash] new values for any of +step+, +before+, +after+, +note+ and +skipped+
     # @return [Entry]
     # @raise [InvalidAmount] if the result is invalid, or +changes+ names anything else (+delta+ is
     #   worked out from +before+ and +after+)
     def with(**changes)
       unknown = changes.keys - Entry.members
       unless unknown.empty?
-        raise InvalidAmount, "entry can't change #{unknown.join(", ")}; change step, before, after or note"
+        raise InvalidAmount, "entry can't change #{unknown.join(", ")}; change step, before, after, note or skipped"
       end
 
-      self.class.new(step:, before:, after:, note:, **changes)
+      self.class.new(step:, before:, after:, note:, skipped:, **changes)
     end
+
+    # Whether the step was skipped and left the price as it was: by its time window, +condition:+
+    # or +skip_if:+, or because it had nothing to apply (no value, a share that rounds to 0 cents,
+    # an override with no price). Recorded by the step, so it never depends on the note's wording.
+    #
+    # @return [Boolean]
+    def skipped? = skipped
 
     # @return [Integer] +after - before+: negative for a discount, positive for a surcharge
     def delta = after - before
 
     # @yieldparam key [Symbol]
     # @yieldparam value [Object]
-    # @return [Hash{Symbol => Object}] +step+, +before+, +after+, +delta+ and +note+, mapped by the
-    #   block like +Hash#to_h+ when one is given
-    def to_h(&) = { step:, before:, after:, delta:, note: }.to_h(&)
+    # @return [Hash{Symbol => Object}] +step+, +before+, +after+, +delta+, +note+ and +skipped+,
+    #   mapped by the block like +Hash#to_h+ when one is given
+    def to_h(&) = { step:, before:, after:, delta:, note:, skipped: }.to_h(&)
   end
 end
