@@ -1,0 +1,33 @@
+name: Release
+
+# Publishes the gem to rubygems.org when a version tag (v0.1.0) is pushed, through Trusted
+# Publishing: no API key is stored here, GitHub proves its identity to rubygems.org. Needs a
+# trusted publisher for this repo and workflow on rubygems.org, and a "release" environment here.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+jobs:
+  push:
+    name: Push gem to RubyGems.org
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - name: Check the tag matches the gem's version
+        run: |
+          version="v$(ruby -Ilib -rprice_waterfall/version -e 'print PriceWaterfall::VERSION')"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "Tag $GITHUB_REF_NAME doesn't match the gem's version $version" >&2
+            exit 1
+          fi
+      - name: Run the specs and RuboCop
+        run: bundle exec rake
+      - uses: rubygems/release-gem@v1

@@ -1,8 +1,6 @@
 # PriceWaterfall
 
-> **Work in progress — not yet released.** The API below is the planned v0.1 design and may change.
-
-A Ruby gem for layered, explainable price calculation. **Every price explains itself.**
+A Ruby gem for layered, explainable price calculation in integer cents. **Every price explains itself.**
 
 Prices in B2B and e-commerce apps pass through many layers: list price, price lists,
 customer-group discounts, volume tiers, rounding. When a line comes out wrong, nobody can
@@ -28,6 +26,38 @@ result.explain
 # rounding           4140  half_up to 5
 ```
 
+## Contents
+
+- [Installation](#installation) · [Design rules](#design-rules)
+- [Pipelines](#pipelines): define the steps in Ruby
+- [Rules as data](#rules-as-data): load them from JSON, YAML or a database, and
+  [check them before saving](#checking-before-saving)
+- [Results and explain](#results-and-explain): the trace, `to_h` for audit trails
+- Reference: [Steps](#steps), [Value sources](#value-sources), [Conditions in data](#conditions-in-data),
+  [Time windows](#time-windows)
+- [Security](#security) · [Development](#development)
+
+## Installation
+
+Add it to your app's Gemfile:
+
+```bash
+bundle add price_waterfall
+```
+
+Or install it on its own, without Bundler:
+
+```bash
+gem install price_waterfall
+```
+
+```ruby
+require "price_waterfall"
+```
+
+It has no runtime dependencies and needs Ruby 3.2 or newer (CI tests 3.2, 3.3, 3.4 and 4.0).
+Rails is not required.
+
 ## Design rules
 
 - Pure Ruby, no runtime dependencies; works with or without Rails.
@@ -35,7 +65,242 @@ result.explain
 - Explicit, ordered steps; skipped steps still appear in the trace.
 - Immutable results.
 
-Supported Rubies: 3.2 and newer.
+## Pipelines
+
+`PriceWaterfall.define` builds a pipeline from a small DSL, one method per step type, in the order
+the steps run. It checks everything once and returns a frozen `PriceWaterfall::Pipeline`, so define
+it once (a constant is fine) and share it across threads; `call(item, ctx)` prices one item and
+returns a [`Result`](#results-and-explain). `call(item, ctx, now: time)` prices it as of `time`
+for [time windows](#time-windows); otherwise the clock is asked once for the whole call.
+
+```ruby
+pricing = PriceWaterfall.define(version: "2026-11-05") do
+  base { |item, _ctx| item[:list_price_cents] }
+  override :contract, { ctx: "contract_prices", key: { item: "sku" } }
+  percent  :customer_tier, { ctx: "tier_discount" }, unless: { item: "net_price", eq: true }
+  amount   :loyalty, ->(_item, ctx) { ctx[:loyalty_off_cents] }
+  tiered   :volume, { 10 => 5, 50 => 10 }, quantity: { item: "qty" }
+  step(:min_margin) { |cents, item, _ctx| [[cents, item[:cost_cents]].max, "floor at cost"] }
+  rounding :half_up, to: 5
+end
+
+item = { sku: "TEE-1", list_price_cents: 4599, cost_cents: 2000, qty: 60 }
+result = pricing.call(item, { tier_discount: 10, loyalty_off_cents: 200 })
+result.cents   # => 3545
+result.version # => "2026-11-05"
+pricing.names  # => [:base, :contract, :customer_tier, :loyalty, :volume, :min_margin, :rounding]
+```
+
+| DSL | Step | |
+|---|---|---|
+| `base value` or `base { \|item, ctx\| ... }` | `Base` | named `:base` unless given a name: `base :msrp do ... end` or `name: :msrp` |
+| `override name, value` | `Override` | |
+| `percent name, value` / `surcharge name, value` | `Percent` / `Surcharge` | |
+| `amount name, value` | `Amount` | caps at 0; `cap: false` raises instead |
+| `tiered name, { tiers }, quantity: value` | `Tiered` | the tiers need braces, or Ruby reads them as keywords (so does a value description: `percent :p, { ctx: "pct" }`) |
+| `step(name) { \|cents, item, ctx\| ... }` | `Custom` | returns `[new_cents, note]` |
+| `rounding mode, to: n` | `Round` | named `:rounding` unless given `name:` |
+
+- **Values** are anything a step takes: a literal, a callable `(item, ctx)`, a block, or a
+  [value description](#value-sources).
+- **`if:` / `unless:`** take the same forms as a step's `condition:` / `skip_if:`: a callable,
+  a [data condition](#conditions-in-data), `true` or `false`. `starts_at:` and `ends_at:` limit a
+  step to a [time window](#time-windows).
+- **`hide_values: true`** writes condition reasons without the values they read, for results you
+  store (see [Conditions in data](#conditions-in-data)).
+- **Shared settings**: `define(sources:, operators:, clock:)` passes them to every step, so data
+  inputs and conditions can name your sources and operators. A step's own `sources:` or
+  `operators:` are added to the shared ones, replacing any with the same name; a step's own
+  `clock:` replaces the shared clock. A step's own `clock:`, `sources:` or `operators:` set to
+  `nil` keeps the shared one, so settings passed along (`clock: opts[:clock]`) can be `nil`.
+- **A block with a parameter keeps your `self`**, so your own methods and instance variables work
+  inside it:
+
+  ```ruby
+  class Pricing
+    def pipeline = PriceWaterfall.define { |p| p.base(1000) && p.percent(:promo, promo_pct) }
+    def promo_pct = 10
+  end
+  Pricing.new.pipeline.call({}).cents # => 900
+  ```
+
+- **Checked when defined**, as `PriceWaterfall::ConfigurationError`: the first step is a base, and
+  only the first; step names are unique; the name `:rounding` is kept for the rounding step, which
+  is last (name an earlier one: `rounding :floor, name: :pre_tax`); the shared settings; each
+  step's own checks; and each DSL call, so a forgotten value or a mistyped keyword names the step.
+
+```ruby
+PriceWaterfall.define { percent :promo, 10 } # raises PriceWaterfall::ConfigurationError
+PriceWaterfall.define { base(100) && percent(:promo) } # raises PriceWaterfall::ConfigurationError
+```
+
+## Rules as data
+
+Discount rules change more often than code is deployed, so a whole pipeline can also be written as
+data and loaded at run time: a Hash with `version` and `steps`, from a JSON file, a YAML file or a
+database column. `PriceWaterfall.load` checks it and returns the same frozen `Pipeline` as
+`define`. Parsing is up to you; keys may be Strings or Symbols.
+
+```ruby
+require "json"
+
+config = JSON.parse(<<~JSON)
+  { "version": "2026-11-01",
+    "steps": [
+      { "type": "base", "value": { "item": "list_price_cents" } },
+      { "type": "percent", "name": "customer_tier", "value": { "ctx": "tier_discount" } },
+      { "type": "percent", "name": "black_friday", "value": 20,
+        "if": { "item": "category", "in": ["apparel", "shoes"] },
+        "starts_at": "2026-11-27T00:00:00Z", "ends_at": "2026-12-01T00:00:00Z" },
+      { "type": "tiered", "name": "volume", "tiers": { "10": 5, "50": 10 }, "quantity": { "item": "qty" } },
+      { "type": "min_margin", "margin_cents": 100 },
+      { "type": "rounding", "mode": "half_up", "to": 5 } ] }
+JSON
+
+registry = PriceWaterfall::Registry.new
+registry.step(:min_margin) do |cents, item, _ctx, params|
+  [[cents, item[:cost_cents] + params[:margin_cents]].max, "floor at cost + #{params[:margin_cents]}"]
+end
+
+pricing = PriceWaterfall.load(config, registry:)
+item = { list_price_cents: 4599, category: "shoes", qty: 12, cost_cents: 3100 }
+result = pricing.call(item, { tier_discount: 10 }, now: Time.utc(2026, 11, 28))
+result.cents                 # => 3200
+result.entries[-2].note      # => "floor at cost + 100"
+result.version               # => "2026-11-01"
+```
+
+| `type` | Keys besides `type` |
+|---|---|
+| `base` | `value`; `name` (default `base`) |
+| `override`, `percent`, `surcharge` | `name`, `value` |
+| `amount` | `name`, `value`; `cap` (default `true`) |
+| `tiered` | `name`, `tiers`, `quantity` |
+| `rounding` | `mode` (default `half_up`), `to` (default `1`); `name` (default `rounding`) |
+| a registered step | `name` (default its type); any other keys are its `params` |
+
+- **Every step but `base`** also takes `if`, `unless`, `starts_at` and `ends_at`, written as in
+  [conditions in data](#conditions-in-data) and [time windows](#time-windows). Values are
+  [value sources](#value-sources) or literals.
+- **A `Registry`** holds what data may use beyond the built-ins: step types
+  (`step(name) { |cents, item, ctx, params| ... }`, returning `[new_cents, note]`), value sources
+  (`source(name) { |item, ctx| ... }`) and operators (`operator(name) { |value, arg| ... }`). A
+  custom step's other keys are its `params`, a frozen Hash with Symbol keys. Pass the registry to
+  `load` (or `define(registry:)`); there is no global one, so apps, tenants and tests can't affect
+  each other. A name that is built in or registered twice is rejected, and a registry is frozen
+  once a pipeline is built from it.
+- **Data can't run code.** A config can only name the built-in step types and what you
+  registered in Ruby, so rules edited in an admin form can't call anything else.
+- `load(config, registry:, clock:, hide_values:)` takes the same settings as `define`.
+
+### Checking before saving
+
+`PriceWaterfall.validate` checks a config without building it and lists **every** problem with
+where it is, for an admin form that checks a change before saving it. It returns `[]` for a valid
+config. `load` raises the first as a `ConfigurationError` (`steps[1].if.all[0]: unknown key ...`).
+
+```ruby
+problems = PriceWaterfall.validate(
+  { "steps" => [{ "type" => "base", "value" => { "item" => "price" } },
+                { "type" => "percent", "name" => "promo", "value" => 10, "if" => { "ctx" => "channel", "equals" => "b2b" } },
+                { "type" => "percent", "name" => "vip", "vlaue" => 5 },
+                { "type" => "percnt", "name" => "x" }] }
+)
+problems.map { |problem| problem[:path] } # => ["steps[1].if", "steps[2]", "steps[3].type"]
+problems[2][:message]
+# => "unknown step type \"percnt\" (expected one of: base, override, percent, surcharge, amount, tiered, rounding)"
+```
+
+Checks cover every rule `define` applies: known types and keys (a typo such as `vlaue` is
+caught), required keys, valid values, conditions and times, a base first and only there, unique
+names, and the rounding step last. Each step reports its first problem. Values read from the item
+or context are still checked when pricing, as for any pipeline.
+
+### Storing rules and previewing changes
+
+A typical admin flow keeps each rule set in a database row (a JSON column), checks a change
+before saving it, and previews it on sample items before it goes live:
+
+```ruby
+draft = { id: 42, config: { "steps" => [{ "type" => "base", "value" => { "item" => "price" } },
+                                        { "type" => "percent", "name" => "black_friday", "value" => 20,
+                                          "starts_at" => "2026-11-27T00:00:00Z" }] } }
+
+# 1. Check before saving; show any problems next to the fields their paths name.
+PriceWaterfall.validate(draft[:config]) # => []
+
+# 2. Preview: price a sample item with the draft, as of the day the sale starts.
+preview = PriceWaterfall.load(draft[:config].merge("version" => "rule-set-#{draft[:id]}"))
+sample = preview.call({ price: 1000 }, {}, now: Time.utc(2026, 11, 27))
+sample.cents   # => 800
+sample.version # => "rule-set-42"
+```
+
+- **Load once per saved version**, not on every call: keep the pipeline in a constant or a cache
+  keyed by the row and its version. A pipeline is frozen and safe to share across threads.
+- **Stamp the version** (a row id, a date, a git sha), so every stored price can be traced back to
+  the exact rules that produced it (`result.version`).
+
+## Results and explain
+
+Every price comes back as a `PriceWaterfall::Result`: the final `cents`, one `Entry` per step
+(name, price before and after, the change, the note, and whether it was skipped), and the
+`version` of the rules that
+produced it. A [pipeline](#pipelines) builds it for you; it can also be built from entries directly:
+
+```ruby
+entry = ->(step, before, after, note, skipped = false) { PriceWaterfall::Entry.new(step:, before:, after:, note:, skipped:) }
+result = PriceWaterfall::Result.new(
+  entries: [entry.(:base, 0, 4599, "base"),
+            entry.(:customer_tier, 4599, 4139, "-460 (10%)"),
+            entry.(:volume, 4139, 4139, "skipped (condition: item.qty 4 < 10)", true),
+            entry.(:rounding, 4139, 4140, "half_up to 5")],
+  version: "2026-11-01"
+)
+result.cents                   # => 4140
+result.entries[1].delta        # => -460
+result.entries.select(&:skipped?).map(&:step) # => [:volume]
+result.explain.lines.first     # => "base               4599  base\n"
+result.to_h[:entries].first    # => { step: :base, before: 0, after: 4599, delta: 4599, note: "base", skipped: false }
+
+require "json"
+stored = JSON.generate(result.to_h)
+PriceWaterfall::Result.from_h(JSON.parse(stored)) == result # => true
+```
+
+`puts result.explain` prints one line per step, names aligned and prices right-aligned:
+
+```text
+base               4599  base
+customer_tier      4139  -460 (10%)
+volume             4139  skipped (condition: item.qty 4 < 10)
+rounding           4140  half_up to 5
+```
+
+- **`skipped?`** says a step left the price as it was because it didn't apply: outside its time
+  window, by its condition or `skip_if`, or with nothing to apply (no value, a share that rounds to
+  0 cents, an override with no price). Each step records it, so find the promotions a line didn't
+  get with `entries.select(&:skipped?)` rather than by reading notes. A stored entry can't be
+  skipped and change the price.
+- **`version`** is any String your app chooses (a date, a git sha, a database row id), so a stored
+  price can be traced back to the rules that made it.
+- **`to_h`** gives `cents`, `version` and every entry as plain values, ready to store as JSON for an
+  audit trail. **`Result.from_h`** reads it back (Symbol or String keys) and checks it: `cents` must
+  match the entries and each `delta` must equal `after - before`, so a changed row is caught.
+  Step names, notes and `version` are kept in UTF-8 (converted if needed), so `to_h` can always
+  be written as JSON, and a step and its entries always share a name. Any problem with a stored
+  row raises `InvalidAmount`, naming the entry (`result.entries[3]: ...`).
+- **`explain` is safe to print.** Notes and names are written as UTF-8 whatever their encoding, and
+  control characters, line separators and invisible format characters (text-direction controls,
+  zero-width spaces, hidden tag characters) are escaped (`\n`, `\t`, `\e`, `\u202E`, `\u200B`,
+  `\u{E0041}`), so each step stays on one line and a note can't colour, reorder or hide text in a
+  terminal or log. Backslashes are kept, so values in condition reasons read as written; a note
+  that contains the text `\n` looks like an escaped line break, but `to_h` keeps every note
+  exactly as written. The zero-width joiner and non-joiner (needed by emoji
+  and Indic scripts) and the soft hyphen are kept; flags built from tag characters (🏴 for
+  Scotland) show their tags as escapes.
+- **Entries must follow on**: each starts at the price the previous one ended at, so a trace can't
+  be stitched together wrongly. Results and entries are frozen and compare by value.
 
 ## Steps
 
@@ -88,7 +353,10 @@ time the step runs. A `nil` or zero value skips the step (`skipped (no percentag
 ### Semantics
 
 - **Integer cents in and out.** A Float, BigDecimal or String price is rejected, with a hint to
-  convert it first (`45.99 -> 4599`).
+  convert it first (`45.99 -> 4599`). "Cents" means your currency's smallest unit (cents, pence,
+  paise); for a currency without one, such as yen, use whole units.
+- **Prices are per unit.** A pipeline prices one unit of an item; multiply by the quantity yourself
+  for a line total. `Tiered` reads a quantity only to pick its tier.
 - **Exact percentages.** All maths uses `Rational`; a Float percentage is read through its decimal
   form, so `12.5` is exactly 12.5%. A percentage share is rounded half up to whole cents before
   it's applied, and a share that rounds to 0 cents is skipped (`skipped (1% rounds to 0)`).
@@ -282,217 +550,27 @@ Otherwise it comes from `clock:` (a callable with no arguments), which defaults 
 moment given, or else each clock is asked once. Two promotions that end at midnight can't see
 different sides of it, so a quote never gets half a bundle.
 
-## Pipelines
+## Security
 
-`PriceWaterfall.define` builds a pipeline from a small DSL, one method per step type, in the order
-the steps run. It checks everything once and returns a frozen `PriceWaterfall::Pipeline`, so define
-it once (a constant is fine) and share it across threads; `call(item, ctx)` prices one item and
-returns a [`Result`](#results-and-explain). `call(item, ctx, now: time)` prices it as of `time`
-for [time windows](#time-windows); otherwise the clock is asked once for the whole call.
+PriceWaterfall prices with whatever you give it, so a few rules keep customers from changing
+their own prices:
 
-```ruby
-pricing = PriceWaterfall.define(version: "2026-11-05") do
-  base { |item, _ctx| item[:list_price_cents] }
-  override :contract, { ctx: "contract_prices", key: { item: "sku" } }
-  percent  :customer_tier, { ctx: "tier_discount" }, unless: { item: "net_price", eq: true }
-  amount   :loyalty, ->(_item, ctx) { ctx[:loyalty_off_cents] }
-  tiered   :volume, { 10 => 5, 50 => 10 }, quantity: { item: "qty" }
-  step(:min_margin) { |cents, item, _ctx| [[cents, item[:cost_cents]].max, "floor at cost"] }
-  rounding :half_up, to: 5
-end
-
-item = { sku: "TEE-1", list_price_cents: 4599, cost_cents: 2000, qty: 60 }
-result = pricing.call(item, { tier_discount: 10, loyalty_off_cents: 200 })
-result.cents   # => 3545
-result.version # => "2026-11-05"
-pricing.names  # => [:base, :contract, :customer_tier, :loyalty, :volume, :min_margin, :rounding]
-```
-
-| DSL | Step | |
-|---|---|---|
-| `base value` or `base { \|item, ctx\| ... }` | `Base` | named `:base` unless given a name: `base :msrp do ... end` or `name: :msrp` |
-| `override name, value` | `Override` | |
-| `percent name, value` / `surcharge name, value` | `Percent` / `Surcharge` | |
-| `amount name, value` | `Amount` | caps at 0; `cap: false` raises instead |
-| `tiered name, { tiers }, quantity: value` | `Tiered` | the tiers need braces, or Ruby reads them as keywords (so does a value description: `percent :p, { ctx: "pct" }`) |
-| `step(name) { \|cents, item, ctx\| ... }` | `Custom` | returns `[new_cents, note]` |
-| `rounding mode, to: n` | `Round` | named `:rounding` unless given `name:` |
-
-- **Values** are anything a step takes: a literal, a callable `(item, ctx)`, a block, or a
-  [value description](#value-sources).
-- **`if:` / `unless:`** take the same forms as a step's `condition:` / `skip_if:`: a callable,
-  a [data condition](#conditions-in-data), `true` or `false`. `starts_at:` and `ends_at:` limit a
-  step to a [time window](#time-windows).
-- **`hide_values: true`** writes condition reasons without the values they read, for results you
-  store (see [Conditions in data](#conditions-in-data)).
-- **Shared settings**: `define(sources:, operators:, clock:)` passes them to every step, so data
-  inputs and conditions can name your sources and operators. A step's own `sources:` or
-  `operators:` are added to the shared ones, replacing any with the same name; a step's own
-  `clock:` replaces the shared clock. A step's own `clock:`, `sources:` or `operators:` set to
-  `nil` keeps the shared one, so settings passed along (`clock: opts[:clock]`) can be `nil`.
-- **A block with a parameter keeps your `self`**, so your own methods and instance variables work
-  inside it:
-
-  ```ruby
-  class Pricing
-    def pipeline = PriceWaterfall.define { |p| p.base(1000) && p.percent(:promo, promo_pct) }
-    def promo_pct = 10
-  end
-  Pricing.new.pipeline.call({}).cents # => 900
-  ```
-
-- **Checked when defined**, as `PriceWaterfall::ConfigurationError`: the first step is a base, and
-  only the first; step names are unique; the name `:rounding` is kept for the rounding step, which
-  is last (name an earlier one: `rounding :floor, name: :pre_tax`); the shared settings; each
-  step's own checks; and each DSL call, so a forgotten value or a mistyped keyword names the step.
-
-```ruby
-PriceWaterfall.define { percent :promo, 10 } # raises PriceWaterfall::ConfigurationError
-PriceWaterfall.define { base(100) && percent(:promo) } # raises PriceWaterfall::ConfigurationError
-```
-
-## Rules as data
-
-Discount rules change more often than code is deployed, so a whole pipeline can also be written as
-data and loaded at run time: a Hash with `version` and `steps`, from a JSON file, a YAML file or a
-database column. `PriceWaterfall.load` checks it and returns the same frozen `Pipeline` as
-`define`. Parsing is up to you; keys may be Strings or Symbols.
-
-```ruby
-require "json"
-
-config = JSON.parse(<<~JSON)
-  { "version": "2026-11-01",
-    "steps": [
-      { "type": "base", "value": { "item": "list_price_cents" } },
-      { "type": "percent", "name": "customer_tier", "value": { "ctx": "tier_discount" } },
-      { "type": "percent", "name": "black_friday", "value": 20,
-        "if": { "item": "category", "in": ["apparel", "shoes"] },
-        "starts_at": "2026-11-27T00:00:00Z", "ends_at": "2026-12-01T00:00:00Z" },
-      { "type": "tiered", "name": "volume", "tiers": { "10": 5, "50": 10 }, "quantity": { "item": "qty" } },
-      { "type": "min_margin", "margin_cents": 100 },
-      { "type": "rounding", "mode": "half_up", "to": 5 } ] }
-JSON
-
-registry = PriceWaterfall::Registry.new
-registry.step(:min_margin) do |cents, item, _ctx, params|
-  [[cents, item[:cost_cents] + params[:margin_cents]].max, "floor at cost + #{params[:margin_cents]}"]
-end
-
-pricing = PriceWaterfall.load(config, registry:)
-item = { list_price_cents: 4599, category: "shoes", qty: 12, cost_cents: 3100 }
-result = pricing.call(item, { tier_discount: 10 }, now: Time.utc(2026, 11, 28))
-result.cents                 # => 3200
-result.entries[-2].note      # => "floor at cost + 100"
-result.version               # => "2026-11-01"
-```
-
-| `type` | Keys besides `type` |
-|---|---|
-| `base` | `value`; `name` (default `base`) |
-| `override`, `percent`, `surcharge` | `name`, `value` |
-| `amount` | `name`, `value`; `cap` (default `true`) |
-| `tiered` | `name`, `tiers`, `quantity` |
-| `rounding` | `mode` (default `half_up`), `to` (default `1`); `name` (default `rounding`) |
-| a registered step | `name` (default its type); any other keys are its `params` |
-
-- **Every step but `base`** also takes `if`, `unless`, `starts_at` and `ends_at`, written as in
-  [conditions in data](#conditions-in-data) and [time windows](#time-windows). Values are
-  [value sources](#value-sources) or literals.
-- **A `Registry`** holds what data may use beyond the built-ins: step types
-  (`step(name) { |cents, item, ctx, params| ... }`, returning `[new_cents, note]`), value sources
-  (`source(name) { |item, ctx| ... }`) and operators (`operator(name) { |value, arg| ... }`). A
-  custom step's other keys are its `params`, a frozen Hash with Symbol keys. Pass the registry to
-  `load` (or `define(registry:)`); there is no global one, so apps, tenants and tests can't affect
-  each other. A name that is built in or registered twice is rejected, and a registry is frozen
-  once a pipeline is built from it.
-- **Data can't run code.** A config can only name the built-in step types and what you
-  registered in Ruby, so rules edited in an admin form can't call anything else.
-- `load(config, registry:, clock:, hide_values:)` takes the same settings as `define`.
-
-### Checking before saving
-
-`PriceWaterfall.validate` checks a config without building it and lists **every** problem with
-where it is, for an admin form that checks a change before saving it. It returns `[]` for a valid
-config. `load` raises the first as a `ConfigurationError` (`steps[1].if.all[0]: unknown key ...`).
-
-```ruby
-problems = PriceWaterfall.validate(
-  { "steps" => [{ "type" => "base", "value" => { "item" => "price" } },
-                { "type" => "percent", "name" => "promo", "value" => 10, "if" => { "ctx" => "channel", "equals" => "b2b" } },
-                { "type" => "percent", "name" => "vip", "vlaue" => 5 },
-                { "type" => "percnt", "name" => "x" }] }
-)
-problems.map { |problem| problem[:path] } # => ["steps[1].if", "steps[2]", "steps[3].type"]
-problems[2][:message]
-# => "unknown step type \"percnt\" (expected one of: base, override, percent, surcharge, amount, tiered, rounding)"
-```
-
-Checks cover every rule `define` applies: known types and keys (a typo such as `vlaue` is
-caught), required keys, valid values, conditions and times, a base first and only there, unique
-names, and the rounding step last. Each step reports its first problem. Values read from the item
-or context are still checked when pricing, as for any pipeline.
-
-## Results and explain
-
-Every price comes back as a `PriceWaterfall::Result`: the final `cents`, one `Entry` per step
-(name, price before and after, the change, the note, and whether it was skipped), and the
-`version` of the rules that
-produced it. A [pipeline](#pipelines) builds it for you; it can also be built from entries directly:
-
-```ruby
-entry = ->(step, before, after, note, skipped = false) { PriceWaterfall::Entry.new(step:, before:, after:, note:, skipped:) }
-result = PriceWaterfall::Result.new(
-  entries: [entry.(:base, 0, 4599, "base"),
-            entry.(:customer_tier, 4599, 4139, "-460 (10%)"),
-            entry.(:volume, 4139, 4139, "skipped (condition: item.qty 4 < 10)", true),
-            entry.(:rounding, 4139, 4140, "half_up to 5")],
-  version: "2026-11-01"
-)
-result.cents                   # => 4140
-result.entries[1].delta        # => -460
-result.entries.select(&:skipped?).map(&:step) # => [:volume]
-result.explain.lines.first     # => "base               4599  base\n"
-result.to_h[:entries].first    # => { step: :base, before: 0, after: 4599, delta: 4599, note: "base", skipped: false }
-
-require "json"
-stored = JSON.generate(result.to_h)
-PriceWaterfall::Result.from_h(JSON.parse(stored)) == result # => true
-```
-
-`puts result.explain` prints one line per step, names aligned and prices right-aligned:
-
-```text
-base               4599  base
-customer_tier      4139  -460 (10%)
-volume             4139  skipped (condition: item.qty 4 < 10)
-rounding           4140  half_up to 5
-```
-
-- **`skipped?`** says a step left the price as it was because it didn't apply: outside its time
-  window, by its condition or `skip_if`, or with nothing to apply (no value, a share that rounds to
-  0 cents, an override with no price). Each step records it, so find the promotions a line didn't
-  get with `entries.select(&:skipped?)` rather than by reading notes. A stored entry can't be
-  skipped and change the price.
-- **`version`** is any String your app chooses (a date, a git sha, a database row id), so a stored
-  price can be traced back to the rules that made it.
-- **`to_h`** gives `cents`, `version` and every entry as plain values, ready to store as JSON for an
-  audit trail. **`Result.from_h`** reads it back (Symbol or String keys) and checks it: `cents` must
-  match the entries and each `delta` must equal `after - before`, so a changed row is caught.
-  Step names, notes and `version` are kept in UTF-8 (converted if needed), so `to_h` can always
-  be written as JSON, and a step and its entries always share a name. Any problem with a stored
-  row raises `InvalidAmount`, naming the entry (`result.entries[3]: ...`).
-- **`explain` is safe to print.** Notes and names are written as UTF-8 whatever their encoding, and
-  control characters, line separators and invisible format characters (text-direction controls,
-  zero-width spaces, hidden tag characters) are escaped (`\n`, `\t`, `\e`, `\u202E`, `\u200B`,
-  `\u{E0041}`), so each step stays on one line and a note can't colour, reorder or hide text in a
-  terminal or log. Backslashes are kept, so values in condition reasons read as written; a note
-  that contains the text `\n` looks like an escaped line break, but `to_h` keeps every note
-  exactly as written. The zero-width joiner and non-joiner (needed by emoji
-  and Indic scripts) and the soft hyphen are kept; flags built from tag characters (🏴 for
-  Scotland) show their tags as escapes.
-- **Entries must follow on**: each starts at the price the previous one ended at, so a trace can't
-  be stitched together wrongly. Results and entries are frozen and compare by value.
+- **Build `item` and `ctx` yourself.** Never pass request params straight in: data paths and
+  conditions read whatever keys these Hashes hold. Copy in only values you trust. Data paths read
+  Hashes only, by key, never methods ([value sources](#value-sources)).
+- **Rules as data can't run code.** A config can name only the built-in step types and what you
+  registered in Ruby ([rules as data](#rules-as-data)); there is no `eval`, `send` or method call
+  by name. Validate a config before saving it.
+- **The clock is an argument.** "Now" comes only from `now:` or your `clock:`, never from the
+  context, so request data can't move a sale's dates ([time windows](#time-windows)).
+- **Huge numbers are rejected early.** Numbers parsed from BigDecimals or Strings may have at most
+  1000 digits, so a value in request data can't hold up pricing.
+- **Traces can hold values.** Condition reasons show the values they read; use
+  `hide_values: true` when storing results where customer data must not go
+  ([conditions in data](#conditions-in-data)). `explain` escapes control and invisible characters,
+  so a note can't hide or reorder text in a terminal or log.
+- **Errors are typed.** Every error is a `PriceWaterfall::Error` naming the step; your own code's
+  exceptions are wrapped in `StepError` with the original as `cause` ([errors](#errors)).
 
 ## Development
 
