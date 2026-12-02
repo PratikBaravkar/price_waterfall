@@ -1,5 +1,9 @@
 # PriceWaterfall
 
+[![Gem Version](https://img.shields.io/gem/v/price_waterfall)](https://rubygems.org/gems/price_waterfall)
+[![CI](https://github.com/PratikBaravkar/price_waterfall/actions/workflows/main.yml/badge.svg?branch=main)](https://github.com/PratikBaravkar/price_waterfall/actions/workflows/main.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE.txt)
+
 A Ruby gem for layered, explainable price calculation in integer cents. **Every price explains itself.**
 
 Prices in B2B and e-commerce apps pass through many layers: list price, price lists,
@@ -35,7 +39,7 @@ result.explain
 - [Results and explain](#results-and-explain): the trace, `to_h` for audit trails
 - Reference: [Steps](#steps), [Value sources](#value-sources), [Conditions in data](#conditions-in-data),
   [Time windows](#time-windows)
-- [Security](#security) · [Development](#development)
+- [Security](#security) · [Versioning](#versioning) · [Contributing](#contributing)
 
 ## Installation
 
@@ -57,6 +61,9 @@ require "price_waterfall"
 
 It has no runtime dependencies and needs Ruby 3.2 or newer (CI tests 3.2, 3.3, 3.4 and 4.0).
 Rails is not required.
+
+This README is the guide; the API reference for every public class and method is on
+[rubydoc.info](https://rubydoc.info/gems/price_waterfall).
 
 ## Design rules
 
@@ -572,10 +579,32 @@ their own prices:
 - **Errors are typed.** Every error is a `PriceWaterfall::Error` naming the step; your own code's
   exceptions are wrapped in `StepError` with the original as `cause` ([errors](#errors)).
 
-## Development
+## Versioning
+
+PriceWaterfall follows [Semantic Versioning](https://semver.org). Until 1.0, a minor release
+(0.1 → 0.2) may change the public API; patch releases (0.1.0 → 0.1.1) only fix bugs. Pin the
+minor version (`gem "price_waterfall", "~> 0.1.0"`) and read the
+[changelog](CHANGELOG.md) before upgrading. Every change is listed there.
+
+## Contributing
+
+Bug reports and pull requests are welcome on
+[GitHub](https://github.com/PratikBaravkar/price_waterfall/issues). For a new feature or a
+change to existing behaviour, please open an issue first so we can agree on the design.
 
 After checking out the repo, run `bin/setup` to install dependencies, then `bundle exec rake`
 to run the specs and RuboCop. `bin/console` gives an interactive prompt.
+
+A pull request needs:
+
+- **Specs for the change.** `bundle exec rake` fails below 100% line and branch coverage.
+- **A clean RuboCop run**, without disabling cops in `lib/`.
+- **Working README examples.** Every Ruby example in this README runs as a spec
+  (`spec/readme_examples_spec.rb`); add `# => value` to show and check a result.
+- **A changelog entry** under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for anything users
+  will notice.
+
+CI runs the suite on Ruby 3.2, 3.3, 3.4 and 4.0.
 
 ## License
 

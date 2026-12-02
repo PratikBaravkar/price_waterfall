@@ -11,9 +11,12 @@ Gem::Specification.new do |spec|
   spec.summary = "Ruby gem for layered, explainable price calculation in integer cents."
   spec.description = <<~DESC.tr("\n", " ").strip
     Define a pricing waterfall (base price, overrides, percentage and fixed discounts,
-    volume tiers, rounding) with a small DSL. Every result returns the final price in
-    integer cents plus a step-by-step trace explaining how it was reached.
-    Pure Ruby, no runtime dependencies, works with or without Rails.
+    volume tiers, rounding) with a small Ruby DSL, or load the same rules as data from
+    JSON, YAML or a database, validated with every problem's path for admin forms.
+    Custom step types, value sources and operators are registered in Ruby, so stored
+    rules never run code. Every result returns the final price in integer cents plus a
+    step-by-step trace explaining how it was reached. Pure Ruby, no runtime
+    dependencies, works with or without Rails.
   DESC
   spec.homepage = "https://github.com/PratikBaravkar/price_waterfall"
   spec.license = "MIT"
