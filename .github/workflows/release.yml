@@ -30,4 +30,8 @@ jobs:
           fi
       - name: Run the specs and RuboCop
         run: bundle exec rake
+      # The rubygems.org account that owns the gem; needed to create it through a pending
+      # trusted publisher.
       - uses: rubygems/release-gem@v1
+        with:
+          owner: "257263"
