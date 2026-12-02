@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-02
+
 ### Changed
 
 - The gem description now covers loading rules as data (JSON, YAML or a database), validation
