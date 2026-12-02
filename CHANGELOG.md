@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- The gem description now covers loading rules as data (JSON, YAML or a database), validation
+  and the registry, as well as the DSL.
+
 ## [0.1.0] - 2026-12-01
 
 First release.
