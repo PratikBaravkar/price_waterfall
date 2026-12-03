@@ -601,8 +601,8 @@ A pull request needs:
 - **A clean RuboCop run**, without disabling cops in `lib/`.
 - **Working README examples.** Every Ruby example in this README runs as a spec
   (`spec/readme_examples_spec.rb`); add `# => value` to show and check a result.
-- **A changelog entry** under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for anything users
-  will notice.
+- **A changelog entry** for anything users will notice, under an `## [Unreleased]` heading at the
+  top of [CHANGELOG.md](CHANGELOG.md) (add the heading if it isn't there).
 
 CI runs the suite on Ruby 3.2, 3.3, 3.4 and 4.0.
 
