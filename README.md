@@ -32,11 +32,12 @@ result.explain
 
 ## Contents
 
-- [Installation](#installation) · [Design rules](#design-rules)
+- [Installation](#installation) · [Design rules](#design-rules) · [When to use it](#when-to-use-it)
 - [Pipelines](#pipelines): define the steps in Ruby
 - [Rules as data](#rules-as-data): load them from JSON, YAML or a database, and
   [check them before saving](#checking-before-saving)
 - [Results and explain](#results-and-explain): the trace, `to_h` for audit trails
+- [Using it in Rails](#using-it-in-rails) · [Showing prices](#showing-prices): cents to display, other currencies
 - Reference: [Steps](#steps), [Value sources](#value-sources), [Conditions in data](#conditions-in-data),
   [Time windows](#time-windows)
 - [Security](#security) · [Versioning](#versioning) · [Contributing](#contributing)
@@ -71,6 +72,31 @@ This README is the guide; the API reference for every public class and method is
 - Integer cents only — no floats for money.
 - Explicit, ordered steps; skipped steps still appear in the trace.
 - Immutable results.
+
+## When to use it
+
+Use it when a price passes through several rules and someone will ask how it got there: B2B price
+lists, customer-group discounts, volume tiers, dated sales, or rules that admins change without a
+deploy.
+
+- **Compared with hand-written `BigDecimal` code**, the maths is the same kind of exact, but the
+  order of the rules is explicit, every skipped rule says why, rules can live in a database and be
+  checked before they're saved, and each price records the version of the rules that made it.
+  For one fixed discount, plain code is simpler.
+- **Compared with money gems** such as [money](https://github.com/RubyMoney/money): they represent
+  and format amounts and convert between currencies; this gem decides what the amount is. They work
+  well together: price with this gem, then wrap `result.cents` for display (see
+  [Showing prices](#showing-prices)).
+
+What it does **not** do:
+
+- **Tax.** Tax rules depend on where and to whom you sell; work tax out after the price, or with
+  a tax service. A rounding step can round before tax (`rounding :floor, name: :pre_tax`).
+- **Currency conversion or multi-currency prices.** A pipeline works in one currency's smallest
+  unit. For several currencies, keep a pipeline (or a rule set) per currency.
+- **Carts and orders.** It prices one unit of one item; line totals, cart-wide discounts, coupons
+  and shipping stay in your app.
+- **Formatting.** It returns integer cents; how they're shown is up to you.
 
 ## Pipelines
 
@@ -308,6 +334,99 @@ rounding           4140  half_up to 5
   Scotland) show their tags as escapes.
 - **Entries must follow on**: each starts at the price the previous one ended at, so a trace can't
   be stitched together wrongly. Results and entries are frozen and compare by value.
+
+## Using it in Rails
+
+Nothing Rails-specific is needed. A common setup keeps each rule set in a JSON column, checks it
+on save, and builds its pipeline once per version:
+
+<!-- readme-spec: skip (needs Rails) -->
+```ruby
+# db/migrate/..._create_price_rule_sets.rb
+create_table :price_rule_sets do |t|
+  t.string :name, null: false
+  t.json   :config, null: false # jsonb on PostgreSQL
+  t.timestamps
+end
+
+# app/models/price_rule_set.rb
+class PriceRuleSet < ApplicationRecord
+  validate :config_is_valid
+
+  # Built once per saved version and kept in memory: a pipeline is frozen and thread-safe, but
+  # it holds Ruby code (procs), so it can't go in Redis or memcached.
+  PIPELINES = Concurrent::Map.new
+
+  def pipeline
+    version = "#{name}@#{updated_at.to_i}"
+    cached = PIPELINES[id]
+    return cached if cached&.version == version
+
+    PIPELINES[id] = PriceWaterfall.load(config.merge("version" => version), registry: PRICING_REGISTRY)
+  end
+
+  private
+
+  # Every problem, with a path such as "steps[2].value", so a form can show it by the field.
+  def config_is_valid
+    PriceWaterfall.validate(config, registry: PRICING_REGISTRY).each do |problem|
+      errors.add(:config, "#{problem[:path]}: #{problem[:message]}")
+    end
+  end
+end
+
+# config/initializers/price_waterfall.rb: custom steps, sources and operators, registered once.
+PRICING_REGISTRY = PriceWaterfall::Registry.new.tap do |registry|
+  registry.source(:contract_price) { |item, ctx| ctx.dig(:contracts, item[:sku]) }
+end
+
+# app/services/line_pricer.rb
+class LinePricer
+  def self.call(line, customer, rules: PriceRuleSet.find_by!(name: "default"))
+    item = { sku: line.product.sku, price: line.product.price_cents, category: line.product.category,
+             qty: line.quantity }
+    # contract_prices: a Hash of SKU => agreed price in cents
+    rules.pipeline.call(item, { customer: customer.group, contracts: customer.contract_prices })
+  end
+end
+```
+
+- **Pass plain values.** Give the pipeline Hashes of the attributes it needs, not models or
+  `params`: a value it can't read as an integer raises `InvalidAmount` (see
+  [Value sources](#value-sources)).
+- **Store the trace** with the order line (`result.to_h` in a JSON column) to answer "why this
+  price?" later, even after the rules change. `PriceWaterfall::Result.from_h` reads it back.
+- **Show the problems** from `validate` next to the form fields, and preview a draft before saving,
+  as in [Storing rules and previewing changes](#storing-rules-and-previewing-changes).
+
+## Showing prices
+
+A result is in integer cents. To show it, format it yourself or hand it to a money gem:
+
+```ruby
+def format_cents(cents, symbol: "$") = format("%s%d.%02d", symbol, cents / 100, cents % 100)
+
+format_cents(4140)  # => "$41.40"
+format_cents(5)     # => "$0.05"
+```
+
+<!-- readme-spec: skip (needs the money gem) -->
+```ruby
+Money.from_cents(result.cents, "USD").format # => "$41.40"
+helpers.number_to_currency(BigDecimal(result.cents) / 100) # in Rails views
+```
+
+Divide by 100 only for display, never to keep calculating.
+
+**Other currencies.** "Cents" means the currency's smallest unit, and every amount in the rules
+(a fixed discount, `rounding to:`) is in that unit too. Percentages don't depend on it.
+
+- **No minor unit** (Japanese yen, Korean won): use whole units. `1500` is ¥1,500, and a fixed
+  discount of `100` is ¥100.
+- **Three decimals** (Kuwaiti dinar, Bahraini dinar): use thousandths. `12_345` is 12.345 KWD;
+  `rounding :half_up, to: 5` rounds to 0.005.
+- **Several currencies:** amounts in rules only make sense in one currency, so keep a pipeline
+  (or a rule set) per currency and pass prices in that currency.
 
 ## Steps
 
