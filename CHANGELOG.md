@@ -2,6 +2,15 @@
 
 Notable changes to price_waterfall, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- `documentation_uri` in the gem metadata, so the RubyGems page links to the API docs.
+- README sections: when to use the gem and what it doesn't do (tax, currency conversion, carts),
+  using it in Rails, and showing prices, including currencies with no minor unit or with three
+  decimals.
+
 ## [0.1.1] - 2026-12-02
 
 ### Changed
